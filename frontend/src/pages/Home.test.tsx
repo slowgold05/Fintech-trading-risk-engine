@@ -315,8 +315,8 @@ describe("public market data truth", () => {
       ["Sector ETF performance", "#sector-etf-heatmap", "Sector ETF performance"],
       ["Stock heatmap", "#stock-heatmap", "Stock heatmap"],
       ["Trending movers", "#trending-movers", "Trending movers"],
-      ["Market news", "#market-news", "Market news"],
       ["Market pulse", "#market-pulse", "Market pulse"],
+      ["Market news", "#market-news", "Market news"],
       ["Company research", "#company-research", "Company research"],
       ["Watchlists", "#watchlists-title", "Watchlists"],
       ["Daily history chart", "#daily-price-history-title", "Daily price history"],
@@ -403,6 +403,28 @@ describe("public market data truth", () => {
     expect(within(comparison).getByText("IWM")).toBeInTheDocument();
     expect(historyApi.fetchDailyHistory).toHaveBeenCalledWith("SPY", "massive", "split_adjusted", "1m");
     expect(historyApi.fetchDailyHistory).toHaveBeenCalledWith("QQQ", "massive", "split_adjusted", "1m");
+    const compare = screen.getByRole("button", { name: "Compare indexes" });
+    const single = screen.getByRole("button", { name: "Single index" });
+    expect(compare).toHaveAttribute("aria-pressed", "true");
+    expect(single).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(single);
+    expect(single).toHaveAttribute("aria-pressed", "true");
+    expect(compare).toHaveAttribute("aria-pressed", "false");
+    const spyQuote = within(pulse).getByRole("heading", { name: "S&P 500" }).closest(".focus-quote") as HTMLElement;
+    expect(within(spyQuote).getByText("$123.45")).toBeInTheDocument();
+    expect(within(spyQuote).getByText("SPY ETF")).toBeInTheDocument();
+    expect(spyQuote).toHaveTextContent("+1.20%");
+    fireEvent.click(within(comparison).getByRole("button", { name: "Inspect QQQ, Nasdaq 100" }));
+    const qqqQuote = within(pulse).getByRole("heading", { name: "Nasdaq 100" }).closest(".focus-quote") as HTMLElement;
+    expect(within(qqqQuote).getByText("$50.00")).toBeInTheDocument();
+    expect(within(qqqQuote).getByText("QQQ ETF")).toBeInTheDocument();
+    expect(qqqQuote).toHaveTextContent("-0.40%");
+    expect(within(qqqQuote).queryByText("$123.45")).not.toBeInTheDocument();
+    expect(within(qqqQuote).queryByText("SPY ETF")).not.toBeInTheDocument();
+    expect(within(pulse).getByText("Nasdaq 100", { selector: ".plot-heading span" })).toBeInTheDocument();
+    fireEvent.click(compare);
+    expect(within(pulse).getByText("Index comparison")).toBeInTheDocument();
+    expect(within(pulse).getByRole("heading", { name: "Nasdaq 100" }).closest(".focus-quote")).toHaveTextContent("$50.00");
 
     fireEvent.click(threeMonth);
     expect(threeMonth).toHaveAttribute("aria-pressed", "true");
@@ -629,7 +651,7 @@ describe("public market data truth", () => {
     open();
     await screen.findByRole("region", { name: "Stock heatmap" });
     await screen.findByRole("region", { name: "Market news" });
-    const order = ["sector-etf-heatmap", "stock-heatmap", "trending-movers", "market-news", "market-pulse", "company-research"];
+    const order = ["sector-etf-heatmap", "stock-heatmap", "trending-movers", "market-pulse", "market-news", "company-research"];
     order.forEach((id, index) => {
       const matches = document.querySelectorAll(`#${id}`);
       expect(matches).toHaveLength(1);

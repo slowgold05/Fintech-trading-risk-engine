@@ -21,8 +21,8 @@ const instruments = [
   [Waveform, "sector-etf-heatmap", "Sector funds"],
   [GridFour, "stock-heatmap", "Stock heatmap"],
   [ArrowsDownUp, "trending-movers", "Trending movers"],
-  [NewspaperClipping, "market-news", "Market news"],
   [Pulse, "market-pulse", "Market pulse"],
+  [NewspaperClipping, "market-news", "Market news"],
   [Fingerprint, "company-research", "Company research"],
   [BookmarkSimple, "watchlists-title", "Watchlists"],
   [ChartLine, "daily-price-history-title", "Daily history"],
@@ -33,8 +33,8 @@ const sections = [
   ["sector-etf-heatmap", "Sector ETF performance"],
   ["stock-heatmap", "Stock heatmap"],
   ["trending-movers", "Trending movers"],
-  ["market-news", "Market news"],
   ["market-pulse", "Market pulse"],
+  ["market-news", "Market news"],
   ["company-research", "Company research"],
   ["watchlists-title", "Watchlists"],
   ["daily-price-history-title", "Daily history chart"],
@@ -257,7 +257,8 @@ export function MarketHeader({ isAuthenticated }: { isAuthenticated: boolean }) 
                     activeSection === id ||
                     (id === "overview" &&
                       ["volatility-terrain", "sector-etf-heatmap"].includes(activeSection)) ||
-                    (id === "stock-heatmap" && ["trending-movers", "market-news"].includes(activeSection)) ||
+                    (id === "stock-heatmap" &&
+                      ["trending-movers", "market-pulse", "market-news"].includes(activeSection)) ||
                     (id === "company-research" &&
                       ["watchlists-title", "daily-price-history-title"].includes(activeSection))
                       ? "active"
@@ -344,7 +345,7 @@ export function MarketHeader({ isAuthenticated }: { isAuthenticated: boolean }) 
                 ArrowsDownUp,
                 "trending-movers",
                 "Movers",
-                ["trending-movers", "sector-etf-heatmap", "stock-heatmap", "market-news"].includes(
+                ["trending-movers", "sector-etf-heatmap", "stock-heatmap", "market-pulse", "market-news"].includes(
                   activeSection,
                 ),
               ],
@@ -354,7 +355,6 @@ export function MarketHeader({ isAuthenticated }: { isAuthenticated: boolean }) 
                 "Tools",
                 [
                   "market-tools",
-                  "market-pulse",
                   "company-research",
                   "watchlists-title",
                   "daily-price-history-title",

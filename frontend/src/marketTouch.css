@@ -170,7 +170,7 @@
     grid-template-columns: 1.35fr 1fr;
   }
   :where(html[data-look="terrain"]) .wire-grid > .news-panel {
-    grid-column: auto;
+    grid-column: 1 / -1;
   }
   :where(html[data-look="terrain"]) .instrument-fold .metric-column {
     grid-template-columns: 1fr;

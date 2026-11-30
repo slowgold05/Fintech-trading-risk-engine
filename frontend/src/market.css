@@ -851,9 +851,28 @@
 }
 :where(html[data-look="terrain"]) .wire-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.16fr) minmax(0, .9fr);
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.16fr);
   gap: 12px;
   margin-top: 12px;
+}
+:where(html[data-look="terrain"]) .wire-grid > .instrument-fold,
+:where(html[data-look="terrain"]) .wire-grid .pulse-panel,
+:where(html[data-look="terrain"]) .wire-grid .pending-instrument#market-pulse,
+:where(html[data-look="terrain"]) .wire-grid > .news-panel,
+:where(html[data-look="terrain"]) .wire-grid > .pending-instrument#market-news {
+  grid-column: 1 / -1;
+}
+:where(html[data-look="terrain"]) .wire-grid .pulse-panel {
+  margin-top: 0;
+}
+:where(html[data-look="terrain"]) .pulse-head {
+  flex-wrap: wrap;
+}
+:where(html[data-look="terrain"]) .pulse-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 :where(html[data-look="terrain"]) .heat-panel,
 :where(html[data-look="terrain"]) .movers-panel,
