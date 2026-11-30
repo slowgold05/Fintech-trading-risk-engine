@@ -653,6 +653,15 @@
   :where(html[data-look="terrain"]) .market-rail .pulse-focus {
     padding: 10px 12px;
   }
+  :where(html[data-look="terrain"]) .market-rail > .instrument-slot {
+    position: relative;
+  }
+  :where(html[data-look="terrain"]) .market-rail > .instrument-slot > .pulse-panel {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    max-height: none;
+  }
   :where(html[data-look="terrain"]) .metric-column .sector-ledger li {
     grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 0.7fr) 46px;
     gap: 4px;
