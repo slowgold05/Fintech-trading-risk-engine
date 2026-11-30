@@ -209,8 +209,9 @@ export function TerrainMarket() {
             onDate={cursor.set}
             loading={overview.isLoading}
           />
+          <div className="market-stage">
           <MarketInstruments
-            movers={compact ? movers : null}
+            movers={null}
             sectors={sectors}
             heatmap={heatmap.data}
             loading={overview.isLoading}
@@ -242,7 +243,9 @@ export function TerrainMarket() {
                 />
               )}
             </DeferredInstrument>
-            {!compact && movers}
+            {movers}
+          </div>
+          <div className="market-rail">
             <InstrumentFold
               compact={compact}
               id="market-pulse"
@@ -282,6 +285,7 @@ export function TerrainMarket() {
             <DeferredInstrument id="market-news" label="Market news" load={loadNews}>
               {(News) => <News />}
             </DeferredInstrument>
+          </div>
           </div>
           {compact && <span id="market-tools" className="tools-anchor" />}
           <InstrumentFold

@@ -1,6 +1,5 @@
 import { SheetSelect } from "../../design/SheetSelect";
-import { InstrumentFold } from "./InstrumentFold";
-import { compactWidth, phoneWidth, useMaxWidth } from "./compactLayout";
+import { phoneWidth, useMaxWidth } from "./compactLayout";
 import { useSessionPaint } from "./sessionCursor";
 import { sectorName } from "./sectorName";
 import {
@@ -303,7 +302,6 @@ export function MarketInstruments({
   onSector,
   onDate,
 }: Props) {
-  const compact = useMaxWidth(compactWidth);
   const phone = useMaxWidth(phoneWidth);
   // Code and stored histories load together. Draw in the first commit with both available.
   const { Plot, rendererFailed } = usePlotRenderer(phone, sectors.length > 0);
@@ -339,6 +337,42 @@ export function MarketInstruments({
   }
   return (
     <div className="instrument-wall">
+      <div className="metric-column">
+        <Breadth
+          heatmap={heatmap}
+          loading={stockLoading}
+          company={company}
+          sector={sector}
+          onCompany={onCompany}
+        />
+        <RangeMeter ridge={ridge} period={period} loading={awaiting} />
+        <Card className="sector-panel" id="sector-etf-heatmap">
+          <div className="eyebrow">
+            <ChartBarHorizontal size={14} /> Relative performance
+          </div>
+          {!sectors.length && (loading || failed) ? (
+            <>
+              <h2>Sector ETF performance</h2>
+              {loading ? (
+                <Skeleton label="Loading sector cache" />
+              ) : (
+                <EmptyState message="Sector quotes unavailable" />
+              )}
+            </>
+          ) : (
+            <SectorPerformanceGrid
+              sectors={sectors}
+              selected={ridge?.sector}
+              onInspect={onSector}
+              onSelect={(symbol) => onPin(sectors.find((s) => s.symbol === symbol)?.sector ?? null)}
+            />
+          )}
+          <div className="sector-caption">
+            <ChartLine size={13} />
+            <span>Session change · cached ETF quotes</span>
+          </div>
+        </Card>
+      </div>
       <Card className="terrain-panel">
         <div className="frame-corners" aria-hidden="true">
           {["nw", "ne", "sw", "se"].map((c) => (
@@ -454,56 +488,6 @@ export function MarketInstruments({
         </details>
       </Card>
       {movers}
-      <InstrumentFold
-        compact={phone}
-        id="sector-etf-heatmap"
-        title="Sector instruments"
-        caption="Equity breadth, range position and ETF performance"
-      >
-        <div className="metric-column">
-          <Breadth
-            heatmap={heatmap}
-            loading={stockLoading}
-            company={company}
-            sector={sector}
-            onCompany={onCompany}
-          />
-          <RangeMeter ridge={ridge} period={period} loading={awaiting} />
-        </div>
-        <InstrumentFold
-          compact={compact && !phone}
-          id="sector-etf-heatmap"
-          title="Sector ETF performance"
-          caption="Cached session changes"
-        >
-          <Card className="sector-panel" id="sector-etf-heatmap">
-            <div className="eyebrow">
-              <ChartBarHorizontal size={14} /> Relative performance
-            </div>
-            {!sectors.length && (loading || failed) ? (
-              <>
-                <h2>Sector ETF performance</h2>
-                {loading ? (
-                  <Skeleton label="Loading sector cache" />
-                ) : (
-                  <EmptyState message="Sector quotes unavailable" />
-                )}
-              </>
-            ) : (
-              <SectorPerformanceGrid
-                sectors={sectors}
-                selected={ridge?.sector}
-                onInspect={onSector}
-                onSelect={(symbol) => onPin(sectors.find((s) => s.symbol === symbol)?.sector ?? null)}
-              />
-            )}
-            <div className="sector-caption">
-              <ChartLine size={13} />
-              <span>Session change · cached ETF quotes</span>
-            </div>
-          </Card>
-        </InstrumentFold>
-      </InstrumentFold>
     </div>
   );
 }

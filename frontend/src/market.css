@@ -505,15 +505,35 @@
   grid-column: span 4;
   color: var(--desk-muted);
 }
-:where(html[data-look="terrain"]) .instrument-wall {
+:where(html[data-look="terrain"]) .market-stage {
   display: grid;
-  grid-template-columns: minmax(168px, 0.78fr) minmax(0, 2.95fr) minmax(248px, 1.12fr);
-  gap: 12px;
+  grid-template-columns: minmax(150px, 15fr) minmax(0, 57fr) minmax(200px, 27fr);
+  column-gap: 12px;
+  row-gap: 12px;
   align-items: stretch;
 }
+:where(html[data-look="terrain"]) .market-stage > .instrument-wall {
+  grid-column: 1 / 3;
+  grid-row: 1;
+}
+:where(html[data-look="terrain"]) .market-stage > .market-rail {
+  grid-column: 3;
+  grid-row: 1;
+}
+:where(html[data-look="terrain"]) .market-stage > .wire-grid {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 0;
+}
+:where(html[data-look="terrain"]) .instrument-wall {
+  display: grid;
+  grid-template-columns: minmax(150px, 15fr) minmax(0, 57fr);
+  gap: 12px;
+  align-items: stretch;
+  min-width: 0;
+}
 :where(html[data-look="terrain"]) .terrain-panel,
-:where(html[data-look="terrain"]) .metric-column,
-:where(html[data-look="terrain"]) .sector-panel {
+:where(html[data-look="terrain"]) .metric-column {
   grid-row: 1;
 }
 :where(html[data-look="terrain"]) .terrain-panel {
@@ -522,21 +542,121 @@
   flex-direction: column;
   position: relative;
   min-height: 385px;
+  height: 100%;
   background: #131416;
   isolation: isolate;
+  min-width: 0;
 }
 :where(html[data-look="terrain"]) .metric-column {
   grid-column: 1;
   display: grid;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
 :where(html[data-look="terrain"]) .sector-panel {
-  grid-column: 3;
   padding: 15px;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+:where(html[data-look="terrain"]) .market-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+:where(html[data-look="terrain"]) .market-rail > .instrument-slot {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 56%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+:where(html[data-look="terrain"]) .market-rail .pulse-panel,
+:where(html[data-look="terrain"]) .market-rail .pending-instrument#market-pulse {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  margin-top: 0;
+  overflow: hidden;
+}
+:where(html[data-look="terrain"]) .market-rail .pulse-head,
+:where(html[data-look="terrain"]) .market-rail .pulse-foot {
+  flex: none;
+}
+:where(html[data-look="terrain"]) .market-rail .pulse-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+:where(html[data-look="terrain"]) .market-rail > .news-panel,
+:where(html[data-look="terrain"]) .market-rail > .pending-instrument#market-news {
+  flex: 1 1 44%;
+  min-height: 0;
+  min-width: 0;
+  margin-top: 0;
+  overflow: hidden;
+}
+:where(html[data-look="terrain"]) .market-rail .news-region {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+:where(html[data-look="terrain"]) .market-rail .news-region ul {
+  display: block;
+}
+@media (min-width: 861px) {
+  :where(html[data-look="terrain"]) .market-rail .pulse-head {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+  :where(html[data-look="terrain"]) .market-rail .pulse-controls {
+    width: 100%;
+    justify-content: stretch;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  :where(html[data-look="terrain"]) .market-rail .pulse-controls .desk-segmented {
+    width: 100%;
+  }
+  :where(html[data-look="terrain"]) .market-rail .desk-segmented button {
+    padding: 4px 2px;
+    font-size: 9px;
+  }
+  :where(html[data-look="terrain"]) .market-rail .pulse-session {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  :where(html[data-look="terrain"]) .market-rail .quote-price {
+    font-size: 28px;
+  }
+  :where(html[data-look="terrain"]) .market-rail .pulse-panel .history-canvas,
+  :where(html[data-look="terrain"]) .market-rail .history-canvas {
+    height: 168px;
+    min-height: 140px;
+  }
+  :where(html[data-look="terrain"]) .market-rail .pulse-focus {
+    padding: 10px 12px;
+  }
+  :where(html[data-look="terrain"]) .metric-column .sector-ledger li {
+    grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 0.7fr) 46px;
+    gap: 4px;
+  }
+  :where(html[data-look="terrain"]) .metric-column .sector-ledger li > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 :where(html[data-look="terrain"]) .desk-card,
 :where(html[data-look="terrain"]) .pulse-panel {
@@ -1469,8 +1589,12 @@
   :where(html[data-look="terrain"]) .market-wrap {
     padding-inline: 18px;
   }
+  :where(html[data-look="terrain"]) .market-stage {
+    grid-template-columns: minmax(148px, 15fr) minmax(0, 57fr) minmax(190px, 27fr);
+    column-gap: 9px;
+  }
   :where(html[data-look="terrain"]) .instrument-wall {
-    grid-template-columns: minmax(160px, 0.8fr) minmax(0, 2.4fr) minmax(214px, 1fr);
+    grid-template-columns: minmax(148px, 15fr) minmax(0, 57fr);
     gap: 9px;
   }
   :where(html[data-look="terrain"]) .sector-panel,
@@ -1512,21 +1636,48 @@
   :where(html[data-look="terrain"]) .top-links {
     gap: 10px;
   }
+  :where(html[data-look="terrain"]) .market-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  :where(html[data-look="terrain"]) .market-stage > .instrument-wall { order: 1; }
+  :where(html[data-look="terrain"]) .market-stage > .market-rail { order: 2; }
+  :where(html[data-look="terrain"]) .market-stage > .wire-grid { order: 3; }
   :where(html[data-look="terrain"]) .instrument-wall {
-    grid-template-columns: minmax(0, 1fr) minmax(205px, 0.44fr);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
   }
   :where(html[data-look="terrain"]) .terrain-panel {
-    grid-column: 1;
     min-height: 350px;
-  }
-  :where(html[data-look="terrain"]) .sector-panel {
-    grid-column: 2;
+    height: auto;
   }
   :where(html[data-look="terrain"]) .metric-column {
-    grid-column: 1/-1;
-    grid-row: 2;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto;
+  }
+  :where(html[data-look="terrain"]) .metric-column > .sector-panel {
+    grid-column: 1 / -1;
+  }
+  :where(html[data-look="terrain"]) .market-rail {
+    height: auto;
+    overflow: visible;
+  }
+  :where(html[data-look="terrain"]) .market-rail > .instrument-slot,
+  :where(html[data-look="terrain"]) .market-rail .pulse-panel,
+  :where(html[data-look="terrain"]) .market-rail > .news-panel,
+  :where(html[data-look="terrain"]) .market-rail .pending-instrument {
+    flex: none;
+    overflow: visible;
+    max-height: none;
+  }
+  :where(html[data-look="terrain"]) .market-rail .pulse-view {
+    overflow: visible;
+  }
+  :where(html[data-look="terrain"]) .market-rail .news-region {
+    max-height: min(70vh, 520px);
+    overflow: auto;
   }
   :where(html[data-look="terrain"]) .range-meter,
   :where(html[data-look="terrain"]) .breadth-meter {
@@ -1660,7 +1811,10 @@
   }
   :where(html[data-look="terrain"]) .metric-column {
     gap: 8px;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
+  }
+  :where(html[data-look="terrain"]) .metric-column > .sector-panel {
+    grid-column: auto;
   }
   :where(html[data-look="terrain"]) .instrument-head {
     gap: 5px;
