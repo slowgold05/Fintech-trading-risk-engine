@@ -855,12 +855,20 @@
   gap: 12px;
   margin-top: 12px;
 }
+:where(html[data-look="terrain"]) .instrument-slot {
+  display: contents;
+}
 :where(html[data-look="terrain"]) .wire-grid > .instrument-fold,
+:where(html[data-look="terrain"]) .wire-grid > .instrument-slot,
 :where(html[data-look="terrain"]) .wire-grid .pulse-panel,
 :where(html[data-look="terrain"]) .wire-grid .pending-instrument#market-pulse,
 :where(html[data-look="terrain"]) .wire-grid > .news-panel,
 :where(html[data-look="terrain"]) .wire-grid > .pending-instrument#market-news {
   grid-column: 1 / -1;
+}
+:where(html[data-look="terrain"]) .wire-grid > .instrument-slot {
+  display: block;
+  min-width: 0;
 }
 :where(html[data-look="terrain"]) .wire-grid .pulse-panel {
   margin-top: 0;

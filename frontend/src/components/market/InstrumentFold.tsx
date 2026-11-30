@@ -31,8 +31,7 @@ export function InstrumentFold({
   return (
     <details
       ref={fold}
-      className={compact ? "instrument-fold" : undefined}
-      style={compact ? undefined : { display: "contents" }}
+      className={compact ? "instrument-fold" : "instrument-slot"}
       open={!compact || opened}
       onToggle={(event) => {
         if (compact) setOpened(event.currentTarget.open);
