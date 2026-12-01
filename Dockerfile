@@ -1,11 +1,14 @@
 FROM python:3.12-slim
 
 # Apply published base-image patches. libzstd1 is pinned to the trixie-security
-# fix for CVE-2026-124851; the build fails if that package is not available.
+# fix for CVE-2026-124851. libc6 and libc-bin are pinned to the glibc fix for
+# CVE-2026-19499 and CVE-2026-5435. The build fails if either pin is missing.
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade apt zlib1g \
         'libzstd1=1.5.7+dfsg-1+deb13u1' \
+        'libc6=2.41-12+deb13u5' \
+        'libc-bin=2.41-12+deb13u5' \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
