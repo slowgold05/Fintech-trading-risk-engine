@@ -714,6 +714,67 @@ def test_history_window_ends_on_the_last_closed_new_york_session(
     assert body["expected_session_count"] == len(expected), label
 
 
+@pytest.mark.parametrize(
+    ("label", "clock", "last_closed", "cached_through"),
+    [
+        # 16:30 EST Monday, still Monday in UTC. The Monday bar is absent.
+        ("after_close_before_utc_rollover", datetime(2026, 11, 9, 21, 30), date(2026, 11, 9), date(2026, 11, 6)),
+        # 21:00 EST Thursday. UTC is already Friday, which has not opened.
+        ("after_close_after_utc_rollover", datetime(2026, 11, 6, 2, 0), date(2026, 11, 5), date(2026, 11, 4)),
+        # Monday 13:00 EST. Friday's bar is the one that is missing.
+        ("before_close", datetime(2026, 11, 9, 18, 0), date(2026, 11, 6), date(2026, 11, 5)),
+        # Saturday 10:00 EST. Friday's bar is missing.
+        ("weekend", datetime(2026, 11, 7, 15, 0), date(2026, 11, 6), date(2026, 11, 5)),
+        # 16:30 EST on the closure. The missing session is Wednesday, not the closure.
+        ("carter_closure", datetime(2025, 1, 9, 21, 30), date(2025, 1, 8), date(2025, 1, 7)),
+        # 21:00 EST on the closure. UTC is already Friday January 10.
+        ("carter_closure_after_utc_rollover", datetime(2025, 1, 10, 2, 0), date(2025, 1, 8), date(2025, 1, 7)),
+        # Day after Thanksgiving 2025, at the supported 16:00 close. Friday's bar is missing.
+        ("early_close_after_regular_close", datetime(2025, 11, 28, 21, 0), date(2025, 11, 28), date(2025, 11, 26)),
+    ],
+)
+def test_cached_etf_history_reports_a_missing_bar_after_the_session_closed(
+    client, db_session, monkeypatch, label, clock, last_closed, cached_through
+):
+    _pin_clock(monkeypatch, clock)
+    _symbol(db_session, "SPY", etf=True)
+    start = one_month_before(last_closed)
+    fetched = _aware(datetime(2024, 1, 2, 15, 0))
+    stored = exchange_calendar.expected_session_dates(start, cached_through)
+    for day in stored:
+        _bar(
+            db_session, "SPY", day, provider="massive", adjustment="split_adjusted",
+            fetched_at=fetched, close_price=Decimal("1.000000"),
+        )
+    # A later stored bar must not move the cutoff, and it stays outside the window.
+    later = last_closed + timedelta(days=3)
+    _bar(
+        db_session, "SPY", later, provider="massive", adjustment="split_adjusted",
+        fetched_at=fetched, close_price=Decimal("9.000000"),
+    )
+    db_session.commit()
+
+    response = client.get(
+        "/market/symbols/SPY/history",
+        params=_history_params(range="1m", provider="massive", adjustment_type="split_adjusted"),
+    )
+    assert response.status_code == 200, label
+    body = response.json()
+    returned = [bar["session_date"] for bar in body["bars"]]
+    assert body["requested_end"] == last_closed.isoformat(), label
+    assert body["requested_end"] != cached_through.isoformat(), label
+    assert body["available_end"] == cached_through.isoformat(), label
+    assert body["coverage_status"] == "gaps", label
+    assert last_closed.isoformat() not in returned, label
+    assert later.isoformat() not in returned, label
+    assert "9.000000" not in json.dumps(body["bars"])
+    assert body["provider"] == "massive", label
+    assert body["adjustment_type"] == "split_adjusted", label
+    assert {bar["provider"] for bar in body["bars"]} == {"massive"}
+    assert {bar["adjustment_type"] for bar in body["bars"]} == {"split_adjusted"}
+    assert returned == [day.isoformat() for day in stored]
+
+
 def test_history_end_includes_today_once_the_session_has_closed(client, db_session, monkeypatch):
     # Monday 2026-11-09 16:30 EST: Monday's session is closed, so a missing Monday bar is a gap.
     _pin_clock(monkeypatch, datetime(2026, 11, 9, 21, 30))

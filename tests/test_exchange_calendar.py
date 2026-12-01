@@ -74,6 +74,13 @@ def test_new_years_rule_7_2_confirmed_waivers() -> None:
     assert is_nyse_trading_day(date(2022, 1, 3)) is True
 
 
+def test_carter_mourning_day_is_a_full_closure() -> None:
+    # NYSE closed Thursday 2025-01-09. The Wednesday before and the Friday after traded.
+    assert is_nyse_trading_day(date(2025, 1, 8)) is True
+    assert is_nyse_trading_day(date(2025, 1, 9)) is False
+    assert is_nyse_trading_day(date(2025, 1, 10)) is True
+
+
 def test_expected_session_count_hand_counted_month() -> None:
     # January 2023: 31 days. Jan 1 (Sun), Jan 2 (Mon, observed New Year's), Jan 16 (MLK Day,
     # 3rd Monday) are non-trading; every other weekday trades. Hand count: 22 weekdays total
@@ -132,6 +139,19 @@ def test_date_outside_supported_range_raises() -> None:
         # EDT: 16:30 EDT Monday 2026-06-15 is 20:30 UTC.
         (datetime(2026, 6, 15, 20, 30), date(2026, 6, 15)),
         (datetime(2026, 6, 15, 19, 30), date(2026, 6, 12)),
+        # 16:30 EST on the 2025-01-09 closure, still that date in UTC.
+        (datetime(2025, 1, 9, 21, 30), date(2025, 1, 8)),
+        # 21:00 EST on the closure; the UTC date is already January 10.
+        (datetime(2025, 1, 10, 2, 0), date(2025, 1, 8)),
+        # Friday before the close still ends on Wednesday.
+        (datetime(2025, 1, 10, 18, 0), date(2025, 1, 8)),
+        # Friday 16:00 EST: that session has closed.
+        (datetime(2025, 1, 10, 21, 0), date(2025, 1, 10)),
+        # Saturday after that Friday.
+        (datetime(2025, 1, 11, 15, 0), date(2025, 1, 10)),
+        # 2025-11-28 is a scheduled 13:00 early close. The modeled cutoff is still
+        # 16:00 ET, and by then that session has closed.
+        (datetime(2025, 11, 28, 21, 0), date(2025, 11, 28)),
     ],
 )
 def test_last_closed_nyse_session_uses_new_york_time_and_the_close(now, expected):
