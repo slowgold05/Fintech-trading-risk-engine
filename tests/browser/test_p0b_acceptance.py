@@ -1380,15 +1380,15 @@ def test_cached_portfolio_incomplete_and_complete(disposable_api: _DisposableApi
     from app.models.market_quote_cache import MarketQuoteCache
     from app.models.market_symbol import MarketSymbol
     from app.models.user import User
-    from app.services.exchange_calendar import expected_session_dates
+    from app.services.exchange_calendar import last_closed_nyse_session
     from app.services.ledger_service import ensure_opening
 
     symbols = [f"P1A{uuid4().hex[:8].upper()}" for _ in range(2)]
     now = datetime.now(timezone.utc)
     observed = now.replace(tzinfo=None) - timedelta(hours=1)
-    today = now.date()
-    # The first-close assertion needs one priced session even on weekends and holidays.
-    opening_session = expected_session_dates(today - timedelta(days=14), today)[-1]
+    # The performance window ends on the last closed New York session. After 20:00 ET
+    # the UTC date is the next session, and an opening dated there is outside the window.
+    opening_session = last_closed_nyse_session(now)
     email, password = f"p1a-{uuid4().hex}@example.com", os.environ["P0B_TRADER_PASSWORD"]
     with Session(disposable_api.engine) as db:
         user = User(email=email, password_hash=hash_password(password))
@@ -1452,9 +1452,12 @@ def test_cached_portfolio_incomplete_and_complete(disposable_api: _DisposableApi
         assert "$0.00" in driver.find_element(By.CSS_SELECTOR, "[data-testid='portfolio-total-pnl'] > strong").text
         driver.get(disposable_api.web_url + "/dashboard")
         _wait(driver).until(lambda current: "$100,200" in current.find_element(By.TAG_NAME, "body").text)
+        # The fixture's opening cash supplies one dated observation. Re-read the panel:
+        # the performance query replaces the loading node after the valuation paint.
+        _wait(driver).until(
+            lambda current: "First priced close" in current.find_element(By.CSS_SELECTOR, "[data-testid='today-closes']").text
+        )
         closing = driver.find_element(By.CSS_SELECTOR, "[data-testid='today-closes']")
-        # The fixture's opening cash supplies one dated observation.
-        _wait(driver).until(lambda _: "First priced close" in closing.text)
         assert "A second priced session is needed" in closing.text
         assert "Interval P&L" not in closing.text
         assert "Real 1D" not in driver.find_element(By.TAG_NAME, "body").text
