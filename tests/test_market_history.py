@@ -729,7 +729,9 @@ def test_history_window_ends_on_the_last_closed_new_york_session(
         ("carter_closure", datetime(2025, 1, 9, 21, 30), date(2025, 1, 8), date(2025, 1, 7)),
         # 21:00 EST on the closure. UTC is already Friday January 10.
         ("carter_closure_after_utc_rollover", datetime(2025, 1, 10, 2, 0), date(2025, 1, 8), date(2025, 1, 7)),
-        # Day after Thanksgiving 2025, at the supported 16:00 close. Friday's bar is missing.
+        # Day after Thanksgiving 2025, 13:30 EST. Friday's bar is missing after the 13:00 close.
+        ("early_close_afternoon", datetime(2025, 11, 28, 18, 30), date(2025, 11, 28), date(2025, 11, 26)),
+        # Same session after the ordinary 16:00 close. The cutoff stays Friday.
         ("early_close_after_regular_close", datetime(2025, 11, 28, 21, 0), date(2025, 11, 28), date(2025, 11, 26)),
     ],
 )

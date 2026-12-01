@@ -20,6 +20,9 @@ contemporaneous news source rather than derived from this module's own logic:
 - 2025-01-09, a Thursday, was a full NYSE closure for the national day of mourning.
   It is outside the annual holiday list. A missing bar that day is not a coverage gap,
   and the history window walks back to 2025-01-08.
+- Stocks close at 13:00 ET on three scheduled sessions: the Friday after Thanksgiving,
+  December 24 when it is a trading day, and July 3 when July 4 is Tuesday through Friday.
+  A full holiday is not an early close. Every other session closes at 16:00 ET.
 - NYSE Rule 7.2 has, on at least two confirmed occasions, kept December 31 open instead of
   observing New Year's Day early when January 1 fell on a Saturday: 2010-12-31 and
   2021-12-31 both stayed open (citing "unusual business conditions" / quarter-end
@@ -48,10 +51,9 @@ _OBSERVED_FULL_CLOSURES = frozenset({date(2025, 1, 9)})
 _ONE_DAY = timedelta(days=1)
 
 NYSE_TIMEZONE = ZoneInfo("America/New_York")
-# Regular-session close. Early-close days (13:00) are not modeled, so on those afternoons a
-# session counts as closed a few hours late. That only delays it; it never counts a session
-# that is still open.
+# Stocks close at 13:00 ET on the scheduled early-close days, otherwise 16:00 ET.
 NYSE_REGULAR_CLOSE = time(16, 0)
+NYSE_EARLY_CLOSE = time(13, 0)
 
 _holiday_cache: dict[int, frozenset[date]] = {}
 
@@ -182,6 +184,27 @@ def expected_session_count(start: date, end: date) -> int:
     return len(expected_session_dates(start, end))
 
 
+def is_nyse_early_close(day: date) -> bool:
+    """True on a scheduled 13:00 NYSE close. A full holiday is not an early close.
+
+    The three annual sessions are the Friday after Thanksgiving, December 24 when
+    it is a trading day, and July 3 when July 4 is Tuesday through Friday.
+    """
+    if not is_nyse_trading_day(day):
+        return False
+    if day.month == 12 and day.day == 24:
+        return True
+    thanksgiving = _nth_weekday(day.year, 11, 3, 4)
+    if day == thanksgiving + _ONE_DAY:
+        return True
+    # July 4 on Monday or a weekend has no stock early close.
+    return day.month == 7 and day.day == 3 and date(day.year, 7, 4).weekday() in (1, 2, 3, 4)
+
+
+def _session_close(day: date) -> time:
+    return NYSE_EARLY_CLOSE if is_nyse_early_close(day) else NYSE_REGULAR_CLOSE
+
+
 def nyse_now(now: datetime) -> datetime:
     """`now` in America/New_York. A naive `now` is read as UTC, matching the read clock."""
     if now.tzinfo is None:
@@ -190,16 +213,17 @@ def nyse_now(now: datetime) -> datetime:
 
 
 def last_closed_nyse_session(now: datetime) -> date:
-    """The most recent NYSE session on this calendar whose regular close is at or before `now`.
+    """The most recent NYSE session on this calendar whose close is at or before `now`.
 
     Uses the New York calendar date, not the UTC date: at 21:00 ET the UTC date is already
-    tomorrow, but tomorrow's session has not opened. Today's session counts only from 16:00 ET.
-    Weekends and holidays walk back to the prior session. A naive `now` is read as UTC.
-    Raises ValueError if the walk leaves the supported calendar range.
+    tomorrow, but tomorrow's session has not opened. Today's session counts from 13:00 ET
+    on a scheduled early close and from 16:00 ET otherwise. Weekends and holidays walk
+    back to the prior session. A naive `now` is read as UTC. Raises ValueError if the
+    walk leaves the supported calendar range.
     """
     local = nyse_now(now)
     cursor = local.date()
-    if not (is_nyse_trading_day(cursor) and local.time() >= NYSE_REGULAR_CLOSE):
+    if not (is_nyse_trading_day(cursor) and local.time() >= _session_close(cursor)):
         cursor -= _ONE_DAY
     # The longest standard-schedule closure run is a 4-day weekend; 14 days is a safe bound.
     for _ in range(14):
