@@ -7,14 +7,16 @@ own Easter/shift logic. That keeps the test an independent check rather than a r
 of the implementation.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
 from app.services.exchange_calendar import (
     expected_session_count,
     expected_session_dates,
+    is_nyse_early_close,
     is_nyse_trading_day,
+    last_closed_nyse_session,
 )
 
 
@@ -73,6 +75,13 @@ def test_new_years_rule_7_2_confirmed_waivers() -> None:
     assert is_nyse_trading_day(date(2022, 1, 3)) is True
 
 
+def test_carter_mourning_day_is_a_full_closure() -> None:
+    # NYSE closed Thursday 2025-01-09. The Wednesday before and the Friday after traded.
+    assert is_nyse_trading_day(date(2025, 1, 8)) is True
+    assert is_nyse_trading_day(date(2025, 1, 9)) is False
+    assert is_nyse_trading_day(date(2025, 1, 10)) is True
+
+
 def test_expected_session_count_hand_counted_month() -> None:
     # January 2023: 31 days. Jan 1 (Sun), Jan 2 (Mon, observed New Year's), Jan 16 (MLK Day,
     # 3rd Monday) are non-trading; every other weekday trades. Hand count: 22 weekdays total
@@ -105,3 +114,77 @@ def test_date_outside_supported_range_raises() -> None:
         is_nyse_trading_day(date(2036, 1, 1))
     with pytest.raises(ValueError):
         expected_session_dates(date(1989, 1, 1), date(1989, 12, 31))
+
+
+# last_closed_nyse_session. Clocks are UTC. November 2026 is EST (UTC-5); June is EDT (UTC-4).
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        # 21:00 EST Thursday is already Friday in UTC. Friday has not opened.
+        (datetime(2026, 11, 6, 2, 0), date(2026, 11, 5)),
+        # Same instant, timezone-aware input.
+        (datetime(2026, 11, 6, 2, 0, tzinfo=timezone.utc), date(2026, 11, 5)),
+        # 13:00 EST Monday, before the close: Monday is not finished, so Friday.
+        (datetime(2026, 11, 9, 18, 0), date(2026, 11, 6)),
+        # 15:59 EST, one minute before the close.
+        (datetime(2026, 11, 9, 20, 59), date(2026, 11, 6)),
+        # 16:00 EST exactly: the close has happened.
+        (datetime(2026, 11, 9, 21, 0), date(2026, 11, 9)),
+        # Saturday and Sunday evening (Sunday 20:00 EST is Monday in UTC): Friday.
+        (datetime(2026, 11, 7, 15, 0), date(2026, 11, 6)),
+        (datetime(2026, 11, 9, 1, 0), date(2026, 11, 6)),
+        # Before the open on Monday (04:00 EST): still Friday.
+        (datetime(2026, 11, 9, 9, 0), date(2026, 11, 6)),
+        # Thanksgiving 2026-11-26 after 16:00 EST: the holiday is skipped.
+        (datetime(2026, 11, 26, 22, 0), date(2026, 11, 25)),
+        # EDT: 16:30 EDT Monday 2026-06-15 is 20:30 UTC.
+        (datetime(2026, 6, 15, 20, 30), date(2026, 6, 15)),
+        (datetime(2026, 6, 15, 19, 30), date(2026, 6, 12)),
+        # 16:30 EST on the 2025-01-09 closure, still that date in UTC.
+        (datetime(2025, 1, 9, 21, 30), date(2025, 1, 8)),
+        # 21:00 EST on the closure; the UTC date is already January 10.
+        (datetime(2025, 1, 10, 2, 0), date(2025, 1, 8)),
+        # Friday before the close still ends on Wednesday.
+        (datetime(2025, 1, 10, 18, 0), date(2025, 1, 8)),
+        # Friday 16:00 EST: that session has closed.
+        (datetime(2025, 1, 10, 21, 0), date(2025, 1, 10)),
+        # Saturday after that Friday.
+        (datetime(2025, 1, 11, 15, 0), date(2025, 1, 10)),
+        # Friday after Thanksgiving 2025 closes at 13:00 EST (18:00 UTC).
+        (datetime(2025, 11, 28, 18, 0), date(2025, 11, 28)),
+        # One minute earlier the Friday session is still open, so Wednesday.
+        (datetime(2025, 11, 28, 17, 59), date(2025, 11, 26)),
+        # 16:00 EST on that early-close day is also closed.
+        (datetime(2025, 11, 28, 21, 0), date(2025, 11, 28)),
+        # 2025-07-03 closes at 13:00 EDT (17:00 UTC). July 4 2025 is a Friday.
+        (datetime(2025, 7, 3, 17, 0), date(2025, 7, 3)),
+        (datetime(2025, 7, 3, 16, 59), date(2025, 7, 2)),
+        # 2025-12-24 closes at 13:00 EST (18:00 UTC).
+        (datetime(2025, 12, 24, 18, 0), date(2025, 12, 24)),
+        (datetime(2025, 12, 24, 17, 59), date(2025, 12, 23)),
+        # 2026-07-03 is the observed Independence Day closure, not a 13:00 close.
+        (datetime(2026, 7, 3, 17, 0), date(2026, 7, 2)),
+        # 2027-12-24 is the observed Christmas closure. New Year's Eve stays a 16:00 session.
+        (datetime(2027, 12, 24, 18, 0), date(2027, 12, 23)),
+        (datetime(2026, 12, 31, 20, 59), date(2026, 12, 30)),
+        (datetime(2026, 12, 31, 21, 0), date(2026, 12, 31)),
+    ],
+)
+def test_last_closed_nyse_session_uses_new_york_time_and_the_close(now, expected):
+    assert last_closed_nyse_session(now) == expected
+
+
+def test_scheduled_stock_early_closes():
+    assert is_nyse_early_close(date(2025, 11, 28)) is True
+    assert is_nyse_early_close(date(2025, 7, 3)) is True
+    assert is_nyse_early_close(date(2025, 12, 24)) is True
+    assert is_nyse_early_close(date(2025, 11, 26)) is False
+    assert is_nyse_early_close(date(2025, 11, 27)) is False
+    assert is_nyse_early_close(date(2026, 7, 3)) is False
+    assert is_nyse_early_close(date(2027, 12, 24)) is False
+    assert is_nyse_early_close(date(2026, 12, 31)) is False
+
+
+def test_last_closed_nyse_session_outside_supported_range_raises():
+    with pytest.raises(ValueError):
+        last_closed_nyse_session(datetime(2036, 6, 15, 21, 0))

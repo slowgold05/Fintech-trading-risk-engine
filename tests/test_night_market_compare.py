@@ -26,13 +26,14 @@ def test_compare_rebases_once_and_keeps_internal_and_trailing_gaps(market):
     assert response.status_code == 200
     body = response.json()
     assert body["base_date"] == "2025-01-07"
-    assert body["dates"] == ["2025-01-07", "2025-01-08", "2025-01-09", "2025-01-10"]
+    # 2025-01-09 was closed, so it is not a session on the calendar grid.
+    assert body["dates"] == ["2025-01-07", "2025-01-08", "2025-01-10"]
     assert body["requested_start"] == "2024-12-10" and body["requested_end"] == "2025-01-10"
     assert body["coverage"] == "partial"
     assert body["return_type"] == "price_return" and body["price_type"] == "end_of_day"
     first, second = body["series"]
-    assert (first["symbol"], first["returns"], first["missing_sessions"]) == ("AAPL", ["0", "0.1", None, "0.2"], 1)
-    assert (second["symbol"], second["returns"], second["missing_sessions"]) == ("MSFT", ["0", None, None, None], 3)
+    assert (first["symbol"], first["returns"], first["missing_sessions"]) == ("AAPL", ["0", "0.1", "0.2"], 0)
+    assert (second["symbol"], second["returns"], second["missing_sessions"]) == ("MSFT", ["0", None, None], 2)
     assert all(s["source"]["provider"] == "yahoo" and s["source"]["basis"] == "split_adjusted" for s in body["series"])
 
     auto = client.get("/night/compare?symbols=MSFT,AAPL&range=1m").json()

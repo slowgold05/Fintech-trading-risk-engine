@@ -2,11 +2,11 @@
 
 This models the fixed, publicly documented annual NYSE holiday schedule (New Year's Day,
 Martin Luther King Jr. Day, Washington's Birthday, Good Friday, Memorial Day, Juneteenth,
-Independence Day, Labor Day, Thanksgiving, and Christmas) plus weekends. It does NOT model
-irregular ad hoc closures -- September 11, 2001, weather, system outages, or any other
-one-off closure decided outside this fixed annual schedule. A `coverage_status` computed
-from this calendar is a comparison against the standard annual schedule only, never a claim
-that every historical trading day is captured.
+Independence Day, Labor Day, Thanksgiving, and Christmas) plus weekends, and the confirmed
+2025-01-09 full closure. It does not model other irregular ad hoc closures -- September 11,
+2001, weather, system outages, or any other one-off closure. A `coverage_status` computed
+from this calendar is a comparison against that schedule, never a claim that every
+historical trading day is captured.
 
 Historical corrections baked into the rules below, each checked against a primary or
 contemporaneous news source rather than derived from this module's own logic:
@@ -17,6 +17,12 @@ contemporaneous news source rather than derived from this module's own logic:
 - Martin Luther King Jr. Day became a full NYSE closure only starting in 1998
   (closed 1998-01-19; 1997-01-20, the same weekday-of-month a year earlier, was a normal
   trading day).
+- 2025-01-09, a Thursday, was a full NYSE closure for the national day of mourning.
+  It is outside the annual holiday list. A missing bar that day is not a coverage gap,
+  and the history window walks back to 2025-01-08.
+- Stocks close at 13:00 ET on three scheduled sessions: the Friday after Thanksgiving,
+  December 24 when it is a trading day, and July 3 when July 4 is Tuesday through Friday.
+  A full holiday is not an early close. Every other session closes at 16:00 ET.
 - NYSE Rule 7.2 has, on at least two confirmed occasions, kept December 31 open instead of
   observing New Year's Day early when January 1 fell on a Saturday: 2010-12-31 and
   2021-12-31 both stayed open (citing "unusual business conditions" / quarter-end
@@ -30,7 +36,8 @@ Supported range: 1990-01-01 through 2035-12-31 inclusive. A date outside that ra
 ValueError rather than guessing.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 _MIN_YEAR = 1990
 _MAX_YEAR = 2035
@@ -38,8 +45,15 @@ _MAX_YEAR = 2035
 # Confirmed NYSE Rule 7.2 discretionary exceptions, keyed by the year whose January 1 is the
 # Saturday that was NOT observed early. See module docstring.
 _NEW_YEARS_OBSERVANCE_WAIVED_YEARS = frozenset({2011, 2022})
+# Confirmed full closures outside the annual schedule. 2025-01-09: national day of mourning.
+_OBSERVED_FULL_CLOSURES = frozenset({date(2025, 1, 9)})
 
 _ONE_DAY = timedelta(days=1)
+
+NYSE_TIMEZONE = ZoneInfo("America/New_York")
+# Stocks close at 13:00 ET on the scheduled early-close days, otherwise 16:00 ET.
+NYSE_REGULAR_CLOSE = time(16, 0)
+NYSE_EARLY_CLOSE = time(13, 0)
 
 _holiday_cache: dict[int, frozenset[date]] = {}
 
@@ -141,10 +155,10 @@ def _check_supported(day: date) -> None:
 
 
 def is_nyse_trading_day(day: date) -> bool:
-    """True if `day` is a standard-schedule NYSE trading day. Raises ValueError if `day` is
-    outside the supported 1990-2035 range. Does not know about ad hoc closures."""
+    """True if `day` is an NYSE trading day on this calendar. Raises ValueError if `day` is
+    outside the supported 1990-2035 range. Other ad hoc closures are not modeled."""
     _check_supported(day)
-    if day.weekday() >= 5:
+    if day.weekday() >= 5 or day in _OBSERVED_FULL_CLOSURES:
         return False
     return day not in _holidays_for_year(day.year)
 
@@ -168,3 +182,52 @@ def expected_session_dates(start: date, end: date) -> list[date]:
 def expected_session_count(start: date, end: date) -> int:
     """Count of standard-schedule NYSE trading days from `start` to `end`, inclusive."""
     return len(expected_session_dates(start, end))
+
+
+def is_nyse_early_close(day: date) -> bool:
+    """True on a scheduled 13:00 NYSE close. A full holiday is not an early close.
+
+    The three annual sessions are the Friday after Thanksgiving, December 24 when
+    it is a trading day, and July 3 when July 4 is Tuesday through Friday.
+    """
+    if not is_nyse_trading_day(day):
+        return False
+    if day.month == 12 and day.day == 24:
+        return True
+    thanksgiving = _nth_weekday(day.year, 11, 3, 4)
+    if day == thanksgiving + _ONE_DAY:
+        return True
+    # July 4 on Monday or a weekend has no stock early close.
+    return day.month == 7 and day.day == 3 and date(day.year, 7, 4).weekday() in (1, 2, 3, 4)
+
+
+def _session_close(day: date) -> time:
+    return NYSE_EARLY_CLOSE if is_nyse_early_close(day) else NYSE_REGULAR_CLOSE
+
+
+def nyse_now(now: datetime) -> datetime:
+    """`now` in America/New_York. A naive `now` is read as UTC, matching the read clock."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return now.astimezone(NYSE_TIMEZONE)
+
+
+def last_closed_nyse_session(now: datetime) -> date:
+    """The most recent NYSE session on this calendar whose close is at or before `now`.
+
+    Uses the New York calendar date, not the UTC date: at 21:00 ET the UTC date is already
+    tomorrow, but tomorrow's session has not opened. Today's session counts from 13:00 ET
+    on a scheduled early close and from 16:00 ET otherwise. Weekends and holidays walk
+    back to the prior session. A naive `now` is read as UTC. Raises ValueError if the
+    walk leaves the supported calendar range.
+    """
+    local = nyse_now(now)
+    cursor = local.date()
+    if not (is_nyse_trading_day(cursor) and local.time() >= _session_close(cursor)):
+        cursor -= _ONE_DAY
+    # The longest standard-schedule closure run is a 4-day weekend; 14 days is a safe bound.
+    for _ in range(14):
+        if is_nyse_trading_day(cursor):
+            return cursor
+        cursor -= _ONE_DAY
+    raise ValueError(f"no NYSE session found before {local.date().isoformat()}")
