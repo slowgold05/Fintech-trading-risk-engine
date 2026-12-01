@@ -1,9 +1,11 @@
 FROM python:3.12-slim
 
-# Apply base-image security patches for APT and zlib.
+# Apply published base-image patches. libzstd1 is pinned to the trixie-security
+# fix for CVE-2026-124851; the build fails if that package is not available.
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade apt zlib1g \
+        'libzstd1=1.5.7+dfsg-1+deb13u1' \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
