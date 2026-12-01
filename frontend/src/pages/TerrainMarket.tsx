@@ -209,8 +209,9 @@ export function TerrainMarket() {
             onDate={cursor.set}
             loading={overview.isLoading}
           />
+          <div className="market-stage">
           <MarketInstruments
-            movers={compact ? movers : null}
+            movers={null}
             sectors={sectors}
             heatmap={heatmap.data}
             loading={overview.isLoading}
@@ -242,48 +243,51 @@ export function TerrainMarket() {
                 />
               )}
             </DeferredInstrument>
-            {!compact && movers}
+            {movers}
+          </div>
+          <div className="market-rail">
+            <InstrumentFold
+              compact={compact}
+              id="market-pulse"
+              title="Market pulse"
+              caption="Index comparisons and volume"
+              preview={
+                <span className="fold-preview pulse-preview" aria-label="Cached session returns">
+                  {proxies.length ? (
+                    proxies.map((q) => (
+                      <i
+                        key={q.source_symbol}
+                        title={q.source_symbol}
+                        data-down={q.change_percent < 0}
+                        style={{ height: Math.max(1, (16 * Math.abs(q.change_percent)) / greatestMove) }}
+                      />
+                    ))
+                  ) : (
+                    <small>{overview.isLoading ? "Loading" : "Unavailable"}</small>
+                  )}
+                </span>
+              }
+            >
+              <DeferredInstrument id="market-pulse" label="Market pulse" load={loadMarketPulse}>
+                {(MarketPulse) => (
+                  <MarketPulse
+                    onDate={cursor.set}
+                    selected={previewProxy ?? selectedProxy}
+                    onPreview={setPreviewProxy}
+                    setSelected={setProxy}
+                    overview={overview.data}
+                    loading={overview.isLoading}
+                    failed={overview.isError}
+                  />
+                )}
+              </DeferredInstrument>
+            </InstrumentFold>
             <DeferredInstrument id="market-news" label="Market news" load={loadNews}>
               {(News) => <News />}
             </DeferredInstrument>
           </div>
+          </div>
           {compact && <span id="market-tools" className="tools-anchor" />}
-          <InstrumentFold
-            compact={compact}
-            id="market-pulse"
-            title="Market pulse"
-            caption="Index comparisons and volume"
-            preview={
-              <span className="fold-preview pulse-preview" aria-label="Cached session returns">
-                {proxies.length ? (
-                  proxies.map((q) => (
-                    <i
-                      key={q.source_symbol}
-                      title={q.source_symbol}
-                      data-down={q.change_percent < 0}
-                      style={{ height: Math.max(1, (16 * Math.abs(q.change_percent)) / greatestMove) }}
-                    />
-                  ))
-                ) : (
-                  <small>{overview.isLoading ? "Loading" : "Unavailable"}</small>
-                )}
-              </span>
-            }
-          >
-            <DeferredInstrument id="market-pulse" label="Market pulse" load={loadMarketPulse}>
-              {(MarketPulse) => (
-                <MarketPulse
-                  onDate={cursor.set}
-                  selected={previewProxy ?? selectedProxy}
-                  onPreview={setPreviewProxy}
-                  setSelected={setProxy}
-                  overview={overview.data}
-                  loading={overview.isLoading}
-                  failed={overview.isError}
-                />
-              )}
-            </DeferredInstrument>
-          </InstrumentFold>
           <InstrumentFold
             compact={compact}
             id="company-research"

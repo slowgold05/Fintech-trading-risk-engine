@@ -127,6 +127,7 @@ export function MarketPulse({
     [],
   );
   const [pendingRange, setPendingRange] = useState<PulseChartRange | null>(null);
+  const [chartMode, setChartMode] = useState<"compare" | "single">("compare");
   async function chooseRange(next: PulseChartRange | "session") {
     const turn = ++sequence.current;
     if (next === range || next === "session") {
@@ -176,14 +177,24 @@ export function MarketPulse({
           </span>
           <h2 id="market-pulse">Market pulse</h2>
         </div>
-        <Segmented
-          label="Market pulse range"
-          value={pendingRange ?? range}
-          options={["session", ...PULSE_RANGES]}
-          onChange={(v) => void chooseRange(v)}
-          format={(v) => (v === "session" ? "1D" : v.toUpperCase())}
-          accessibleLabel={(v) => `Market pulse range ${v === "session" ? "1D" : v.toUpperCase()}`}
-        />
+        <div className="pulse-controls">
+          <Segmented
+            label="Index chart"
+            value={chartMode}
+            options={["compare", "single"] as const}
+            onChange={setChartMode}
+            format={(mode) => (mode === "compare" ? "Compare" : "Single")}
+            accessibleLabel={(mode) => (mode === "compare" ? "Compare indexes" : "Single index")}
+          />
+          <Segmented
+            label="Market pulse range"
+            value={pendingRange ?? range}
+            options={["session", ...PULSE_RANGES]}
+            onChange={(v) => void chooseRange(v)}
+            format={(v) => (v === "session" ? "1D" : v.toUpperCase())}
+            accessibleLabel={(v) => `Market pulse range ${v === "session" ? "1D" : v.toUpperCase()}`}
+          />
+        </div>
       </div>
       <div className="pulse-view" aria-busy={pendingRange !== null}>
         {pendingRange && (
@@ -193,7 +204,7 @@ export function MarketPulse({
         )}
         <div className="pulse-session">
           <div className="pulse-focus">
-            <div className="focus-quote">
+            <div className="focus-quote" key={active?.source_symbol ?? "quote"}>
               {active ? (
                 <>
                   <div className="quote-name">
@@ -246,6 +257,7 @@ export function MarketPulse({
           {range !== "session" ? (
             <IndexComparisonChart
               showVolume
+              single={chartMode === "single"}
               onDate={onDate}
               provider={provider ?? "massive"}
               selected={active?.source_symbol ?? selected}

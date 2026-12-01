@@ -175,6 +175,7 @@ export function TerrainComparisonPlot({
   onPreview,
   onDate,
   showVolume = false,
+  single = false,
   linkedDate,
   range,
   rangeControl = null,
@@ -186,6 +187,8 @@ export function TerrainComparisonPlot({
   selected?: string;
   onDate?: (date: string | null) => void;
   showVolume?: boolean;
+  /** Draw only the selected proxy. The legend still selects SPY, QQQ, DIA, or IWM. */
+  single?: boolean;
   linkedDate?: string | null;
   onSelect?: (symbol: string) => void;
   onPreview?: (s: string | null) => void;
@@ -246,6 +249,7 @@ export function TerrainComparisonPlot({
 
   const rowsRef = useRef(rows);
   const focusRef = useRef(selected);
+  const drawKey = single ? `${plotKey}|${selected ?? ""}` : plotKey;
   const chartApi = useRef<IChartApi | null>(null);
   const linkedRule = useRef<HTMLDivElement>(null);
   const volumes = useRef<ISeriesApi<"Histogram"> | null>(null);
@@ -272,7 +276,7 @@ export function TerrainComparisonPlot({
   const tooltip = useRef<HTMLDivElement>(null);
   const spoken = useRef<HTMLParagraphElement>(null);
   const paintPointer = useRef<(point: PointerHover | null) => void>(() => {});
-  const chartFailed = failureKey === plotKey;
+  const chartFailed = failureKey === drawKey;
 
   useLayoutEffect(() => {
     keyboard.current = -1;
@@ -283,7 +287,7 @@ export function TerrainComparisonPlot({
         paintPointer.current(null);
       }
     };
-  }, [plotKey]);
+  }, [drawKey]);
   useLayoutEffect(() => {
     function display(point: PointerHover | null, refresh = false) {
       const box = tooltip.current;
@@ -348,7 +352,9 @@ export function TerrainComparisonPlot({
     void import("lightweight-charts")
       .then((charts) => {
         if (cancelled) return;
-        const seriesRows = rowsRef.current.filter((row) => row.series);
+        const seriesRows = rowsRef.current.filter(
+          (row) => row.series && (!single || row.symbol === focusRef.current),
+        );
         if (seriesRows.length === 0) return;
         const drawn: ISeriesApi<SeriesType>[] = [];
         try {
@@ -414,13 +420,13 @@ export function TerrainComparisonPlot({
               y: Math.min(Math.max(8, point.y - 28), Math.max(8, node.clientHeight - 135)),
             });
           });
-          if (drawn.length === 0) setFailureKey(plotKey);
+          if (drawn.length === 0) setFailureKey(drawKey);
         } catch {
-          if (!cancelled) setFailureKey(plotKey);
+          if (!cancelled) setFailureKey(drawKey);
         }
       })
       .catch(() => {
-        if (!cancelled) setFailureKey(plotKey);
+        if (!cancelled) setFailureKey(drawKey);
       });
 
     return () => {
@@ -430,10 +436,11 @@ export function TerrainComparisonPlot({
       chartApi.current = null;
       for (const chart of active) chart.remove();
     };
-  }, [plotKey, showVolume]);
+  }, [drawKey, showVolume, single]);
 
-  const ready = rows.filter((row) => row.series);
-  const missing = rows.filter((row) => row.state === "unavailable");
+  const plottedRows = single ? rows.filter((row) => row.symbol === selected) : rows;
+  const ready = plottedRows.filter((row) => row.series);
+  const missing = plottedRows.filter((row) => row.state === "unavailable");
   const openGaps = ready.filter((row) => row.series?.hasGap);
   const spanned = ready.filter((row) => !row.series?.hasGap && coverageHasGaps(row.coverage));
   const latest = ready
@@ -476,11 +483,12 @@ export function TerrainComparisonPlot({
     paintPointer.current(null);
   }
 
-  const loading = rows.some((row) => row.state === "loading");
+  const loading = plottedRows.some((row) => row.state === "loading");
+  const focusName = rows.find((row) => row.symbol === selected)?.name;
   return (
     <div className="history-view">
       <div className="plot-heading">
-        <span>Index comparison</span>
+        <span>{single ? (focusName ?? "Single index") : "Index comparison"}</span>
         <span>Range return, %</span>
       </div>
       <ul className="history-legend" aria-label="End-of-day percent change for the index proxies">

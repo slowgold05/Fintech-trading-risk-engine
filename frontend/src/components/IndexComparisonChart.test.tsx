@@ -11,6 +11,7 @@ const chartApi = vi.hoisted(() => ({
   createChart: vi.fn(),
   ColorType: { Solid: "solid" },
   LineSeries: { type: "line" },
+  AreaSeries: { type: "area" },
 }));
 vi.mock("../api/history", () => historyApi);
 vi.mock("lightweight-charts", () => chartApi);
@@ -53,11 +54,14 @@ function history(
   };
 }
 
-function renderChart(quotes?: { symbol: string; value: number; changePercent: number }[]) {
+function renderChart(
+  quotes?: { symbol: string; value: number; changePercent: number }[],
+  extra?: { single?: boolean; selected?: string; onSelect?: (symbol: string) => void },
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <IndexComparisonChart quotes={quotes} range="1m" />
+      <IndexComparisonChart quotes={quotes} range="1m" {...extra} />
     </QueryClientProvider>,
   );
 }
@@ -182,5 +186,42 @@ describe("IndexComparisonChart", () => {
     expect(within(list).getByRole("listitem", { name: /SPY/ })).not.toHaveTextContent("+10.00%");
     expect(screen.getByText(/End-of-day history unavailable for .*SPY/)).toBeInTheDocument();
     expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("plots only the selected proxy in single mode and keeps the other selectors", async () => {
+    const charts: { addSeries: ReturnType<typeof vi.fn> }[] = [];
+    chartApi.createChart.mockImplementation(() => {
+      const addSeries = vi.fn(() => ({ setData: vi.fn() }));
+      const chart = {
+        addSeries,
+        subscribeCrosshairMove: vi.fn(),
+        timeScale: () => ({ fitContent: vi.fn() }),
+        remove: vi.fn(),
+      };
+      charts.push(chart);
+      return chart;
+    });
+    historyApi.fetchDailyHistory.mockImplementation(async (symbol: string) => (
+      history(symbol, ["10.000000", "12.000000"], ["2026-11-03", "2026-11-04"])
+    ));
+
+    renderChart(
+      [
+        { symbol: "SPY", value: 100, changePercent: 1.2 },
+        { symbol: "QQQ", value: 50, changePercent: -0.4 },
+      ],
+      { single: true, selected: "QQQ", onSelect: vi.fn() },
+    );
+
+    const list = await screen.findByRole("list", { name: "End-of-day percent change for the index proxies" });
+    expect(within(list).getByRole("button", { name: "Inspect QQQ, Nasdaq 100" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(list).getByRole("button", { name: "Inspect SPY, S&P 500" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Nasdaq 100", { selector: ".plot-heading span" })).toBeInTheDocument();
+    await waitFor(() => expect(charts.at(-1)?.addSeries).toHaveBeenCalled());
+    expect(charts.at(-1)?.addSeries).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Series & coverage"));
+    const details = screen.getByRole("list", { name: "Proxy quote details" });
+    expect(within(details).getByText("QQQ · Nasdaq 100").closest("li")).toHaveTextContent("$50.00");
+    expect(within(details).getByText("SPY · S&P 500").closest("li")).toHaveTextContent("$100.00");
   });
 });

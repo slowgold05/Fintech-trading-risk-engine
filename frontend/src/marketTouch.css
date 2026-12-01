@@ -149,31 +149,21 @@
 
 @media (min-width: 681px) and (max-width: 860px) {
   :where(html[data-look="terrain"]) .instrument-wall {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-    align-items: start;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
   }
   :where(html[data-look="terrain"]) .instrument-wall .terrain-panel {
-    grid-column: 1/-1;
     min-height: 420px;
   }
-  :where(html[data-look="terrain"]) .instrument-wall > .movers-panel,
-  :where(html[data-look="terrain"]) .instrument-wall > .pending-instrument {
-    grid-column: 1;
-    grid-row: 2;
+  :where(html[data-look="terrain"]) .metric-column {
+    grid-template-columns: 1fr 1fr;
   }
-  :where(html[data-look="terrain"]) .instrument-wall > .instrument-fold {
-    grid-column: 2;
-    grid-row: 2;
+  :where(html[data-look="terrain"]) .metric-column > .sector-panel {
+    grid-column: 1 / -1;
   }
   :where(html[data-look="terrain"]) .wire-grid {
     grid-template-columns: 1.35fr 1fr;
-  }
-  :where(html[data-look="terrain"]) .wire-grid > .news-panel {
-    grid-column: auto;
-  }
-  :where(html[data-look="terrain"]) .instrument-fold .metric-column {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -528,8 +518,6 @@
 }
 @media (min-width: 681px) and (max-width: 860px) {
   :where(html[data-look="terrain"]) .instrument-wall > .metric-column {
-    grid-column: 2;
-    grid-row: 2;
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
