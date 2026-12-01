@@ -360,7 +360,7 @@ def test_massive_refresh_of_named_symbols_ignores_a_fresh_cache_row(db_session, 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     db_session.add(MarketQuoteCache(
         symbol="AAPL", price=1, change_amount=0, change_percent=0, volume=1,
-        source="yahoo", fetched_at=now, quote_at=now,
+        source="yahoo", fetched_at=now, quote_at=datetime(2026, 11, 12),
     ))
     db_session.commit()
     monkeypatch.setattr(
@@ -404,14 +404,19 @@ def test_massive_freshness_uses_the_new_york_date_after_8pm_et(db_session):
 
 
 def test_heatmap_says_end_of_day_when_a_quote_came_from_massive(db_session, monkeypatch):
+    now = datetime(2026, 11, 15, 18, 0)
     monkeypatch.setattr(
         "app.services.market_cache_service._utcnow",
-        lambda: datetime(2026, 11, 15, 18, 0),
+        lambda: now,
+    )
+    monkeypatch.setattr(
+        "app.services.market_cache_service.latest_entitled_session",
+        lambda today=None: latest_entitled_session(now.date() if today is None else today),
     )
     _symbol(db_session, "AAPL")
     db_session.add(MarketQuoteCache(
         symbol="AAPL", price=10, change_amount=1, change_percent=1, volume=100,
-        source="massive", fetched_at=datetime(2026, 11, 15, 18, 0),
+        source="massive", fetched_at=now,
         quote_at=datetime(2026, 11, 13),
     ))
     db_session.commit()
