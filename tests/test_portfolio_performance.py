@@ -295,6 +295,44 @@ def test_reference_six_day_series_and_reconciliation_match(client, auth_headers,
     assert body["money_weighted_return_pct"] is None
 
 
+def test_evening_reconciliation_skips_a_deposit_on_the_next_utc_day(
+    client, auth_headers, db_session, monkeypatch,
+):
+    """21:00 ET Friday is already Saturday UTC. The Friday point excludes that deposit."""
+    _forbid_providers(monkeypatch)
+    friday = date(2026, 3, 13)
+    evening = datetime(2026, 3, 14, 1, 0)
+    local = exchange_calendar.nyse_now(evening)
+    assert (local.date(), local.hour) == (friday, 21)
+    _pin_clock(monkeypatch, evening)
+    headers = auth_headers("perf-late-deposit@example.com")
+    user = db_session.query(User).one()
+    _replace_opening(db_session, user, Decimal("1000.00"), datetime.combine(friday, time(14, 0)))
+    db_session.commit()
+
+    before = client.get("/portfolio/performance", headers=headers, params={"range": "1y"}).json()
+    assert before["requested_end"] == friday.isoformat()
+    assert before["series"][-1]["session_date"] == friday.isoformat()
+    assert before["series"][-1]["account_value"] == "1000.00"
+    assert before["reconciliation"] == {
+        "latest_series_date": friday.isoformat(),
+        "latest_series_value": "1000.00",
+        "current_total_account_value": "1000.00",
+        "matches": True,
+    }
+
+    posted = _max_ledger_id(db_session)
+    post_movement(db_session, user, "deposit", Decimal("25.00"), None)
+    _stamp_after(db_session, user.id, posted, evening)
+    db_session.commit()
+
+    after = client.get("/portfolio/performance", headers=headers, params={"range": "1y"}).json()
+    assert after["series"][-1]["account_value"] == "1000.00"
+    assert after["reconciliation"] is None
+    live = build_portfolio_response(db_session, user.id, user.email)
+    assert live["summary"]["total_account_value"] == float(Decimal("1025.00"))
+
+
 def test_reconciliation_is_null_when_today_is_not_a_trading_day(client, auth_headers, db_session, monkeypatch):
     _forbid_providers(monkeypatch)
     days = _reference_sessions()

@@ -330,6 +330,8 @@ def _performance(
             clock,
             series,
             portfolio if portfolio is not None else _value_portfolio(db, user_id, email, clock=clock),
+            entries,
+            demo_reset_id,
         ),
     }
 
@@ -612,12 +614,41 @@ def _account_text(value: Decimal) -> str:
     return format(Decimal(str(_money(value))), ".2f")
 
 
+def _posted_after_series_day(
+    entries: list[LedgerEntry],
+    series_day: date,
+    demo_reset_id: int | None,
+) -> bool:
+    """True when a cash or position leg is booked after the series point's ledger day.
+
+    ``_states_by_date`` keys postings by that UTC day, so the point stops at
+    midnight. The live balance includes anything posted later the same evening.
+    """
+    for entry in entries:
+        if demo_reset_id is not None and entry.id < demo_reset_id:
+            continue
+        if entry.account != "cash" and not (entry.account == "position" and entry.asset_id is not None):
+            continue
+        if _decimal(entry.amount) == 0:
+            continue
+        if _effective_at(entry).date() > series_day:
+            return True
+    return False
+
+
 def _reconciliation(
     clock: datetime,
     series: list[dict],
     portfolio: dict,
+    entries: list[LedgerEntry],
+    demo_reset_id: int | None,
 ) -> dict | None:
-    """Compare the series to today's valuation only when the series actually reaches today."""
+    """Compare the series to today's valuation when both read the same ledger day.
+
+    After 20:00 ET the New York date is still the closed session, so that
+    evening comparison stays. A posting dated on the next UTC day is in the
+    live balance and absent from the point, so the comparison is omitted.
+    """
     if not series:
         return None
     # New York market date, not the UTC date: after 20:00 ET the UTC date is tomorrow.
@@ -629,6 +660,8 @@ def _reconciliation(
         return None
     last = series[-1]
     if last["session_date"] != today.isoformat() or last["status"] != "available":
+        return None
+    if _posted_after_series_day(entries, date.fromisoformat(last["session_date"]), demo_reset_id):
         return None
     current = portfolio["summary"]["total_account_value"]
     latest_value = last["account_value"]
