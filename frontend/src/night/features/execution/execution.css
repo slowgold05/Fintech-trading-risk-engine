@@ -142,6 +142,26 @@
   border-block-start: 1px solid var(--line);
 }
 
+.execution-ticket .execution-chart {
+  grid-column: 1 / -1;
+}
+
+.execution-chart svg {
+  height: 5rem;
+  width: 100%;
+}
+
+.execution-symbol-results {
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.execution-symbol-results button {
+  width: 100%;
+  justify-content: start;
+  text-align: start;
+}
+
 .execution-preview ul,
 .execution-risk ul {
   padding-inline-start: 1.15em;

@@ -10,11 +10,13 @@ export function SymbolSparkline({
   empty = "hidden",
   range,
   symbol,
+  ticket = false,
 }: {
   className?: string;
   empty?: "hidden" | "compact";
   range: HistoryRange;
   symbol: string;
+  ticket?: boolean;
 }) {
   const { provider, pending } = useAdjustedProvider();
   const historyProvider = provider ?? "massive";
@@ -59,8 +61,21 @@ export function SymbolSparkline({
           values={bars.map((b) => Number(b.close))}
           dates={bars.map((b) => b.session_date)}
         />
+        {ticket && (
+          <small className="execution-muted">
+            {historyProvider}, split-adjusted. Latest stored close {bars.at(-1)?.session_date}.
+            {series.coverage_status !== "complete" && " Coverage may be incomplete."}
+            {historyQuery.isRefetchError && " History refresh failed."}
+          </small>
+        )}
       </span>
     );
+  }
+
+  if (ticket) {
+    if (pending || historyQuery.isPending) return <p role="status">Loading daily closing prices...</p>;
+    if (historyQuery.isError) return <p role="status">Daily closing prices could not be loaded.</p>;
+    return <p role="status">Not enough stored daily closes to chart.</p>;
   }
 
   if (empty === "compact" && (historyQuery.isError || historyQuery.isSuccess)) {

@@ -6,6 +6,8 @@ import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authApi from "../api/auth";
 import * as apiClient from "../api/client";
+import { fetchMarketUniverse } from "../api/market";
+import { fetchCachedSeries, fetchDailyHistory } from "../api/history";
 import {
   normalizeOrderDecimal,
   type OrderPreviewPayload,
@@ -31,6 +33,8 @@ const { createOrder, previewOrder, showToast, toast } = vi.hoisted(() => {
   };
 });
 
+vi.mock("../api/market", () => ({ fetchMarketUniverse: vi.fn(), fetchSymbolQuote: vi.fn() }));
+vi.mock("../api/history", () => ({ fetchCachedSeries: vi.fn(), fetchDailyHistory: vi.fn() }));
 vi.mock("../api/orders", () => ({ createOrder }));
 vi.mock("../api/orderPreview", async () => {
   const actual = await vi.importActual<typeof import("../api/orderPreview")>("../api/orderPreview");
@@ -250,11 +254,72 @@ describe("OrderTicket", () => {
     createOrder.mockReset();
     showToast.mockReset();
     sessionStorage.clear();
+    vi.mocked(fetchMarketUniverse).mockReset().mockResolvedValue({ items: [], limit: 20, offset: 0, total: 0 });
+    vi.mocked(fetchCachedSeries).mockReset();
+    vi.mocked(fetchDailyHistory).mockReset();
   });
 
   afterEach(() => {
     cleanup();
     clients.splice(0).forEach((client) => client.clear());
+  });
+
+  it("charts a company selection and exact tickers, clearing the old chart on input changes", async () => {
+    const apple = { symbol: "AAPL", company_name: "Apple Inc.", in_featured_universe: true };
+    const microsoft = { symbol: "MSFT", company_name: "Microsoft Corp.", in_featured_universe: true };
+    vi.mocked(fetchMarketUniverse).mockImplementation(async (term) => {
+      const items = term === "APPLE INC" || term === "AAPL" ? [apple] : term === "MSFT" ? [microsoft] : [];
+      return { items, limit: 20, offset: 0, total: items.length } as Awaited<ReturnType<typeof fetchMarketUniverse>>;
+    });
+    vi.mocked(fetchCachedSeries).mockResolvedValue({
+      read_at: "2026-11-06T18:00:00Z", collection: "disabled", coverage_status: "not_verified",
+      expected_session_count: null,
+      canonical_history: { series: [{ provider: "massive", adjustment_type: "split_adjusted" }] },
+    });
+    const history = {
+      symbol: "AAPL", interval: "1d", range: "1m", provider: "massive", adjustment_type: "split_adjusted",
+      status: "partial", coverage_status: "gaps", expected_session_count: 22,
+      collection: "disabled", read_at: "2026-11-06T18:00:00Z",
+      requested_start: "2026-10-06", requested_end: "2026-11-06", available_start: "2026-10-19",
+      available_end: "2026-10-20", excluded_row_count: 0,
+      bars: ["19", "20"].map((day) => ({
+        session_date: `2026-10-${day}`, provider: "massive", adjustment_type: "split_adjusted",
+        open: "100.000000", high: "102.000000", low: "99.000000", close: `100.0000${day}`,
+        volume: "10", fetched_at: "2026-10-21T19:00:00Z", quality_status: "valid",
+      })),
+    } satisfies Awaited<ReturnType<typeof fetchDailyHistory>>;
+    const pending = deferred<Awaited<ReturnType<typeof fetchDailyHistory>>>();
+    vi.mocked(fetchDailyHistory)
+      .mockResolvedValueOnce(history)
+      .mockImplementationOnce(() => pending.promise)
+      .mockRejectedValueOnce(new Error("history unavailable"));
+    open();
+    setValue("Trade symbol", "Apple Inc");
+    const result = await screen.findByRole("button", { name: "AAPL Apple Inc." });
+    expect(fetchDailyHistory).not.toHaveBeenCalled();
+    fireEvent.click(result);
+    expect(screen.getByLabelText("Trade symbol")).toHaveValue("AAPL");
+    expect(await screen.findByRole("img", { name: /AAPL closing prices/ })).toBeInTheDocument();
+    expect(screen.getByText(/Latest stored close 2026-10-20/)).toHaveTextContent("Coverage may be incomplete.");
+    expect(fetchDailyHistory).toHaveBeenCalledWith("AAPL", "massive", "split_adjusted", "1m");
+
+    setValue("Trade symbol", "invalid!");
+    expect(screen.queryByRole("img", { name: /AAPL closing prices/ })).not.toBeInTheDocument();
+    expect(await screen.findByText("No companies matched.")).toBeInTheDocument();
+    expect(fetchDailyHistory).toHaveBeenCalledTimes(1);
+
+    setValue("Trade symbol", "msft");
+    expect(await screen.findByText("Loading daily closing prices...")).toBeInTheDocument();
+    pending.resolve({ ...history, symbol: "MSFT", status: "unavailable", bars: [] });
+    expect(await screen.findByText("Not enough stored daily closes to chart.")).toBeInTheDocument();
+    expect(fetchDailyHistory).toHaveBeenLastCalledWith("MSFT", "massive", "split_adjusted", "1m");
+    expect(previewOrder).not.toHaveBeenCalled();
+    expect(createOrder).not.toHaveBeenCalled();
+
+    cleanup();
+    open("?symbol=AAPL");
+    expect(await screen.findByRole("region", { name: "AAPL daily price history" })).toBeInTheDocument();
+    expect(await screen.findByText("Daily closing prices could not be loaded.")).toBeInTheDocument();
   });
 
   it("previews a normalized string payload and does not create an order", async () => {

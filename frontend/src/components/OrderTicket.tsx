@@ -1,10 +1,10 @@
 import { loadDraft, saveDraft } from "../night/shell/ticketDraft";
-import { refreshExecution } from "../night/api";
+import { keys, refreshExecution } from "../night/api";
 import { previewTradeImpact } from "../api/tradeImpact";
-import { fetchSymbolQuote } from "../api/market";
+import { fetchMarketUniverse, fetchSymbolQuote } from "../api/market";
 import type { TradeImpactResponse } from "../types/schemas";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { Button, Field, State } from "../night/kit";
 import { useSearchParams } from "react-router-dom";
@@ -14,6 +14,7 @@ import {
   type OrderPreviewPayload,
   type OrderPreviewResponse,
 } from "../api/orderPreview";
+import { SymbolSparkline } from "./market/SymbolHistory";
 import { createOrder } from "../api/orders";
 import { useToast } from "../context/useToast";
 import { formatUtcDateTime, simulatedLiquidityLabel } from "../utils/format";
@@ -204,6 +205,23 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
   const [symbol, setSymbol] = useState(
     pendingPayload?.symbol ?? saved?.symbol ?? entrySymbol,
   );
+  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(pendingPayload?.symbol ?? null);
+  const term = symbol.trim().toUpperCase();
+  const [lookupTerm, setLookupTerm] = useState(term);
+  useEffect(() => {
+    if (term === lookupTerm || term === selectedSymbol) return;
+    const timer = setTimeout(() => setLookupTerm(term), 220);
+    return () => clearTimeout(timer);
+  }, [lookupTerm, selectedSymbol, term]);
+  const lookupEnabled = !!term && term === lookupTerm && term !== selectedSymbol;
+  const lookup = useQuery({
+    queryKey: keys.universe(owner ?? "public", lookupTerm, 20),
+    queryFn: () => fetchMarketUniverse(lookupTerm),
+    enabled: lookupEnabled,
+    retry: false,
+  });
+  const matches = lookupEnabled && !lookup.isPlaceholderData ? lookup.data?.items ?? [] : [];
+  const resolvedSymbol = term === selectedSymbol ? selectedSymbol : matches.find(item => item.symbol === term)?.symbol;
   const [quantity, setQuantity] = useState(pendingPayload?.quantity ?? saved?.quantity ?? (owner ? "1" : ""));
   const [limitPrice, setLimitPrice] = useState(
     pendingPayload?.limit_price ?? saved?.limitPrice ?? "",
@@ -312,7 +330,10 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     setSuccessMessage(null);
     setFieldErrors({});
     setStepUpCode("");
-    if (patch.symbol !== undefined) setSymbol(patch.symbol);
+    if (patch.symbol !== undefined) {
+      setSymbol(patch.symbol);
+      setSelectedSymbol(null);
+    }
     if (patch.quantity !== undefined) setQuantity(patch.quantity);
     if (patch.limitPrice !== undefined) setLimitPrice(patch.limitPrice);
     if (patch.side !== undefined) setSide(patch.side);
@@ -331,8 +352,8 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
   function validateDraft(values: DraftValues): OrderPreviewPayload | null {
     const errors: FieldErrors = {};
     const nextSymbol = values.symbol.trim().toUpperCase();
-    if (nextSymbol === "" || nextSymbol.length > 20) {
-      errors.symbol = "Enter a symbol of up to 20 characters.";
+    if (nextSymbol === "" || nextSymbol.length > 20 || /\s/.test(nextSymbol)) {
+      errors.symbol = "Enter a ticker or select a company from the results.";
     }
     const nextQuantity = normalizeOrderDecimal(values.quantity);
     if (nextQuantity === null) {
@@ -348,7 +369,7 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     setFieldErrors(errors);
     if (
       nextSymbol === "" ||
-      nextSymbol.length > 20 ||
+      nextSymbol.length > 20 || /\s/.test(nextSymbol) ||
       nextQuantity === null ||
       (values.orderType === "limit" && nextLimit === null)
     ) {
@@ -544,12 +565,31 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
       </fieldset>
 
       <div className="execution-ticket-inputs">
-        <Field id="order-symbol" label="Symbol" error={fieldErrors.symbol}>
-          <input ref={symbolField} aria-label="Trade symbol" autoCapitalize="characters" autoComplete="off" autoCorrect="off"
-            className="execution-number" disabled={financialLocked} data-testid="order-symbol"
-            maxLength={20} onChange={(event) => invalidateFinancialDraft({ symbol: event.target.value.toUpperCase() })}
-            placeholder="AAPL" spellCheck={false} value={symbol} />
-        </Field>
+        <div>
+          <Field id="order-symbol" label="Symbol or company" error={fieldErrors.symbol}>
+            <input ref={symbolField} aria-label="Trade symbol" autoCapitalize="characters" autoComplete="off" autoCorrect="off"
+              className="execution-number" disabled={financialLocked} data-testid="order-symbol"
+              maxLength={50} onChange={(event) => invalidateFinancialDraft({ symbol: event.target.value })}
+              placeholder="AAPL or Apple" spellCheck={false} value={symbol} />
+          </Field>
+          {!financialLocked && term && !resolvedSymbol && (
+            lookupEnabled && lookup.isError ? <small role="status">Company search is unavailable.</small>
+            : !lookupEnabled || lookup.isPending ? <small role="status">Searching companies...</small>
+            : matches.length ? (
+              <ul className="execution-symbol-results" aria-label="Company matches">
+                {matches.map((item) => (
+                  <li key={item.symbol}>
+                    <Button variant="quiet" onClick={() => {
+                      invalidateFinancialDraft({ symbol: item.symbol });
+                      setSelectedSymbol(item.symbol);
+                      symbolField.current?.focus();
+                    }}>{item.symbol} {item.company_name}</Button>
+                  </li>
+                ))}
+              </ul>
+            ) : <small role="status">No companies matched.</small>
+          )}
+        </div>
         <Field id="order-quantity" label="Quantity" error={fieldErrors.quantity}>
           <input aria-label="Trade quantity" autoComplete="off" className="execution-number"
             disabled={financialLocked} data-testid="order-quantity" inputMode="decimal"
@@ -572,6 +612,12 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
           </Field>
         )}
       </div>
+      {resolvedSymbol && (
+        <section aria-label={`${resolvedSymbol} daily price history`} className="execution-chart execution-preview">
+          <h3>{resolvedSymbol} daily closing prices</h3>
+          <SymbolSparkline key={resolvedSymbol} symbol={resolvedSymbol} range="1m" ticket />
+        </section>
+      )}
       {orderType === "market" && (
         <label>
           <input type="checkbox" checked={simulateAtDisplayedPrice} disabled={financialLocked}
