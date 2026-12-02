@@ -112,7 +112,7 @@ def _preview_snapshot(db: Session, owner: User, payload: OrderCreate, read_at: d
         if settings.simulated_liquidity_enabled:
             estimates.update(estimated_fills=estimated_fills, remainder_reason=remainder_reason)
         if displayed and status == "eligible":
-            estimates["displayed_quote_confirmation"] = displayed_quote_confirmation(owner_id, payload, quote)
+            estimates["displayed_quote_confirmation"] = displayed_quote_confirmation(owner_id, payload, quote, read_at)
         return {
             "symbol": payload.symbol,
             "side": payload.side,

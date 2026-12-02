@@ -9,6 +9,7 @@ const MONEY_SIGNED = /^-?(?:0|[1-9]\d*)\.\d{2}$/;
 const MONEY_NONNEG = /^(?:0|[1-9]\d*)\.\d{2}$/;
 const QTY_SIGNED = /^-?(?:0|[1-9]\d*)\.\d{6}$/;
 const QTY_NONNEG = /^(?:0|[1-9]\d*)\.\d{6}$/;
+export const DISPLAYED_QUOTE_CONFIRMATION = /^[0-9]{1,12}\.[0-9a-f]{64}$/;
 const UTC_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$/;
 
 export interface OrderPreviewPayload {
@@ -380,8 +381,8 @@ function parseOrderPreview(data: unknown, request: NormalizedPreviewRequest): Or
   const displayed = execution.estimated_fills?.find((fill) => fill.counterparty === "displayed");
   const confirmation = data.displayed_quote_confirmation;
   if (request.simulate_at_displayed_price && statusValue === "eligible") {
-    if (!displayed || utcMicrosKey(displayed.displayed_quote_at) > utcMicrosKey(readAtRaw)
-        || typeof confirmation !== "string" || !/^[0-9a-f]{64}$/.test(confirmation)) failResponse();
+    if (!displayed || displayed.displayed_quote_at !== quote_observed_at
+        || typeof confirmation !== "string" || !DISPLAYED_QUOTE_CONFIRMATION.test(confirmation)) failResponse();
   } else if (displayed || confirmation !== undefined) failResponse();
 
   return {

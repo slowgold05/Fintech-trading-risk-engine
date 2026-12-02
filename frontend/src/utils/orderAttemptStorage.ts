@@ -1,4 +1,4 @@
-import { normalizeOrderDecimal, type OrderPreviewPayload } from "../api/orderPreview";
+import { DISPLAYED_QUOTE_CONFIRMATION, normalizeOrderDecimal, type OrderPreviewPayload } from "../api/orderPreview";
 import { ORDER_ATTEMPT_SLOT } from "./orderAttemptSlot";
 export { clearPersistedOrderAttempt } from "./orderAttemptSlot";
 
@@ -33,7 +33,7 @@ function parseAttempt(value: unknown): PersistedAttempt | null {
   if (quote !== undefined && (typeof quote !== "string" || !quote || !Number.isFinite(Date.parse(quote)))) return null;
   const confirmation = payload.displayed_quote_confirmation;
   if (payload.simulate_at_displayed_price === true) {
-    if (payload.order_type !== "market" || typeof confirmation !== "string" || !/^[0-9a-f]{64}$/.test(confirmation)) return null;
+    if (payload.order_type !== "market" || typeof confirmation !== "string" || !DISPLAYED_QUOTE_CONFIRMATION.test(confirmation)) return null;
   } else if (payload.simulate_at_displayed_price !== undefined || confirmation !== undefined) return null;
   // Keep the literal request fields. Formatting them again changes the replay fingerprint.
   return {

@@ -13,7 +13,7 @@ class OrderCreate(BaseModel):
     limit_price: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=6)
     expected_quote_observed_at: datetime | None = None
     simulate_at_displayed_price: bool = False
-    displayed_quote_confirmation: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    displayed_quote_confirmation: str | None = Field(default=None, pattern=r"^[0-9]{1,12}\.[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def price_matches_type(self):

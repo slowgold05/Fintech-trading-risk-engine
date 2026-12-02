@@ -319,9 +319,10 @@ describe("OrderTicket", () => {
     const option = screen.getByRole("checkbox", { name: "Simulate at displayed price" });
     expect(option).not.toBeChecked();
     fireEvent.click(option);
-    const confirmation = "a".repeat(64);
+    const confirmation = `1793977745.${"a".repeat(64)}`;
     previewOrder.mockResolvedValueOnce(validPreview({
       order_type: "market", limit_price: null, displayed_quote_confirmation: confirmation,
+      quote_observed_at: "2026-11-06T15:00:01.123456Z",
       estimated_fill_quantity: "1.000000", estimated_fill_notional: "354.00", unfilled_quantity: "0.000000",
       estimated_fills: [{
         counterparty: "displayed", quantity: "1.000000", execution_price: "354.000001",

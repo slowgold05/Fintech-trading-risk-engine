@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from hmac import digest
+from hmac import compare_digest, digest
 import json
 from zoneinfo import ZoneInfo
 
@@ -17,6 +17,7 @@ from app.models.user import LIQUIDITY_PROVIDER_IDENTITY, User
 from app.services.ledger_service import append_event, ensure_opening
 from app.services.trade_execution import add_position, notional_amount
 
+_DISPLAYED_CONFIRMATION_SECONDS = 5 * 60
 _NEW_YORK = ZoneInfo("America/New_York")
 
 
@@ -39,12 +40,26 @@ def is_confirmed_close(quote: MarketQuoteCache) -> bool:
     return quote.quote_at.date() < fetched_day
 
 
-def displayed_quote_confirmation(user_id: int, payload: OrderCreate, quote: MarketQuoteCache) -> str:
+def _displayed_quote_signature(user_id: int, payload: OrderCreate, quote: MarketQuoteCache, expires: str) -> str:
     snapshot = json.dumps([
-        "displayed-paper-quote-v1", user_id, payload.symbol, payload.side, f"{payload.quantity:.6f}",
+        "displayed-paper-quote-v1", expires, user_id, payload.symbol, payload.side, f"{payload.quantity:.6f}",
         quote.source, f"{quote.price:.6f}", quote.quote_at.isoformat(), quote.fetched_at.isoformat(),
     ])
     return digest(settings.jwt_secret.encode(), snapshot.encode(), "sha256").hex()
+
+
+def displayed_quote_confirmation(user_id: int, payload: OrderCreate, quote: MarketQuoteCache, read_at: datetime) -> str:
+    expires = str(int(read_at.replace(tzinfo=timezone.utc).timestamp()) + _DISPLAYED_CONFIRMATION_SECONDS)
+    return f"{expires}.{_displayed_quote_signature(user_id, payload, quote, expires)}"
+
+
+def confirmed_displayed_quote(user_id: int, payload: OrderCreate, quote: MarketQuoteCache, now: datetime) -> bool:
+    if payload.displayed_quote_confirmation is None:
+        return False
+    expires, signature = payload.displayed_quote_confirmation.split(".")
+    return now.timestamp() < int(expires) and compare_digest(
+        signature, _displayed_quote_signature(user_id, payload, quote, expires),
+    )
 
 
 def plan_simulated_fill(
@@ -68,7 +83,7 @@ def plan_simulated_fill(
     if quantity < remaining:
         reason = f"This order reached the simulated share cap for the {basis}."
     if displayed_price:
-        return SimulatedFill(quantity, quote.price, quote.fetched_at, quote.source, None), reason
+        return SimulatedFill(quantity, quote.price, quote.quote_at, quote.source, None), reason
     return SimulatedFill(quantity, quote.price, quote.quote_at, quote.source, quote.quote_at.date()), reason
 
 

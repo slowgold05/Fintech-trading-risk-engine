@@ -135,8 +135,16 @@ def test_solo_market_buy_sell_provenance_idempotency_and_ledger(client, auth_hea
 
 
 def test_aapl_displayed_price_requires_matching_preview_and_keeps_default_and_risk(
-    client, auth_headers, db_session, refresh,
+    client, auth_headers, db_session, refresh, monkeypatch,
 ):
+    execution_time = CLOCK + timedelta(seconds=10)
+
+    class ExecutionDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return execution_time if tz is None else execution_time.replace(tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("app.services.order_book.datetime", ExecutionDatetime)
     headers = auth_headers()
     refresh(QUOTES[2])
     quote = db_session.get(MarketQuoteCache, "AAPL")
@@ -159,7 +167,7 @@ def test_aapl_displayed_price_requires_matching_preview_and_keeps_default_and_ri
     preview = _preview(client, headers, opted_in)
     assert preview["estimated_fills"] == [{
         "counterparty": "simulated", "quantity": "1.000000", "execution_price": "351.910004",
-        "displayed_quote_at": "2026-11-17T22:27:42.123456Z", "simulated_quote_source": "yahoo",
+        "displayed_quote_at": "2026-11-17T00:00:00Z", "simulated_quote_source": "yahoo",
     }]
     body = {**opted_in, "displayed_quote_confirmation": preview["displayed_quote_confirmation"]}
     for field, changed in (
@@ -190,6 +198,10 @@ def test_aapl_displayed_price_requires_matching_preview_and_keeps_default_and_ri
     key = str(uuid4())
     filled = _place(client, headers, body, key)
     assert filled["status"] == "filled"
+    execution_time = CLOCK + timedelta(minutes=5)
+    expired = submit(body)
+    assert expired.status_code == 400
+    assert "confirmation expired" in expired.json()["detail"]
     assert _place(client, headers, body, key) == filled
     assert "simulated_quote_date" not in filled
     detail = _detail(client, headers, filled)
@@ -197,8 +209,8 @@ def test_aapl_displayed_price_requires_matching_preview_and_keeps_default_and_ri
     fill = detail["fills"][0]
     assert fill["execution_price"] == "351.910004"
     assert fill["simulated_quote_source"] == "yahoo"
-    assert fill["displayed_quote_at"] == "2026-11-17T22:27:42.123456Z"
-    assert fill["executed_at"] != fill["displayed_quote_at"]
+    assert fill["displayed_quote_at"] == preview["quote_observed_at"] == "2026-11-17T00:00:00Z"
+    assert fill["executed_at"] == "2026-11-18T12:00:10Z"
     assert "simulated_quote_date" not in fill
     assert _place(client, headers, _order())["status"] == "canceled"
     assert db_session.scalar(select(func.count(Trade.id))) == 2

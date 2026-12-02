@@ -1,4 +1,3 @@
-from hmac import compare_digest
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -22,7 +21,7 @@ from app.services.pretrade_controls import (
     _price_band_problem, order_reference_quote, require_price_in_band, require_stock_concentration, require_trading_open,
 )
 from app.services.simulated_liquidity import (
-    SimulatedFill, displayed_quote_confirmation, plan_simulated_fill, provision_counterparty,
+    SimulatedFill, confirmed_displayed_quote, plan_simulated_fill, provision_counterparty,
 )
 
 
@@ -124,11 +123,10 @@ def place_order(
     if displayed:
         if not settings.simulated_liquidity_enabled:
             raise HTTPException(status_code=400, detail="Displayed-price simulation is unavailable")
-        if (not payload.displayed_quote_confirmation or not quote.source or quote.fetched_at is None
-                or quote.fetched_at > datetime.now(timezone.utc).replace(tzinfo=None)
-                or not compare_digest(payload.displayed_quote_confirmation,
-                                      displayed_quote_confirmation(user_id, payload, quote))):
-            raise HTTPException(status_code=400, detail="Displayed quote changed or was not confirmed; request a new preview")
+        now = datetime.now(timezone.utc)
+        if (not quote.source or quote.fetched_at is None or quote.fetched_at > now.replace(tzinfo=None)
+                or not confirmed_displayed_quote(user_id, payload, quote, now)):
+            raise HTTPException(status_code=400, detail="Displayed quote changed or confirmation expired or is missing; request a new preview")
 
     asset = db.execute(select(Asset).where(Asset.symbol == payload.symbol)).scalar_one_or_none()
     if asset is not None and asset.asset_type != "stock":

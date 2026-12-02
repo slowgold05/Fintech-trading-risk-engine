@@ -100,7 +100,7 @@ describe("previewOrder", () => {
       symbol: "AAPL", side: "buy", order_type: "market", quantity: "1.500000",
       simulate_at_displayed_price: true,
     };
-    const confirmation = "a".repeat(64);
+    const confirmation = `1793977745.${"a".repeat(64)}`;
     const fill = {
       counterparty: "simulated", quantity: "1.000000", execution_price: "10.250001",
       displayed_quote_at: QUOTE_AT, simulated_quote_source: "yahoo",
