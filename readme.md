@@ -8,11 +8,13 @@ Sentinel Markets is a U.S. equities research and paper-trading workspace. Explor
 
 ## Screenshots
 
-Public pages from the Lightsail preview at a narrow viewport. The Market overview screenshot shows the data available on the hosted instance at capture time.
+The live Market homepage shows two-year Volatility Terrain for 11 sector ETFs alongside equity breadth, range position, and Market Pulse.
 
-| Market overview | Market news | Learn |
-| --- | --- | --- |
-| <img src="docs/screenshots/market-overview.png" alt="Market overview with index ETF quotes, equity breadth, range position, and sector ETF performance" width="250"> | <img src="docs/screenshots/market-news.png" alt="Market news with a publisher-share chart and cached headlines" width="250"> | <img src="docs/screenshots/learn.png" alt="Learn page with a topic index and explanations for charts and portfolio metrics" width="250"> |
+![Sentinel Markets Volatility Terrain in the one-year, five-session mean view, showing 11 ETFs across 251 trading sessions](docs/screenshots/market-overview.png)
+
+| Market news | Learn |
+| --- | --- |
+| <img src="docs/screenshots/market-news.png" alt="Market news with a publisher-share chart and cached headlines" width="250"> | <img src="docs/screenshots/learn.png" alt="Learn page with a topic index and explanations for charts and portfolio metrics" width="250"> |
 
 ## Features
 
@@ -115,7 +117,7 @@ React and TypeScript run behind Nginx, which proxies `/api/` to FastAPI. SQLAlch
 
 The Dec 1, 2026 Lightsail release is **deployment 15** in `us-east-2`. The homepage and database-backed API health check passed after rollout. The scheduler is enabled. AI inference is disabled, and the scheduled research, forecast, and daily-brief limits are zero.
 
-At the last hosted data check, the production history catalog had no canonical daily bars. Quotes and news could load, while Volatility Terrain, range position, and charts that need stored history had limited coverage. A Massive quote refresh alone does not populate that history. [Live data coverage](https://fintechapp-preview.gps5zt7wg4yqg.us-east-2.cs.amazonlightsail.com/market/data-coverage) · [Hosted release runbook](docs/aws_deployment.md)
+A Dec. 1, 2026 production backfill loaded 499 Massive split-adjusted daily bars per ETF for the 11 sector ETFs and four index ETFs. The stored history runs from Dec. 2, 2024 through Nov. 27, 2026 and feeds Volatility Terrain, Range position, and historical Market Pulse. The scheduled Massive quote refresh does not collect these daily bars. [Live data coverage](https://fintechapp-preview.gps5zt7wg4yqg.us-east-2.cs.amazonlightsail.com/market/data-coverage) · [Hosted release runbook](docs/aws_deployment.md)
 
 ## Further reading
 
