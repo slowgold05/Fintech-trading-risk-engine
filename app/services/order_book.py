@@ -1,3 +1,4 @@
+from hmac import compare_digest
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -6,6 +7,7 @@ from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Select
 
+from app.core.config import settings
 from app.core.security import require_active_user
 from app.models.asset import Asset
 from app.models.holding import Holding
@@ -19,7 +21,9 @@ from app.services.trade_execution import execute_fill, notional_amount, reserved
 from app.services.pretrade_controls import (
     _price_band_problem, order_reference_quote, require_price_in_band, require_stock_concentration, require_trading_open,
 )
-from app.services.simulated_liquidity import SimulatedFill, plan_simulated_fill, provision_counterparty
+from app.services.simulated_liquidity import (
+    SimulatedFill, displayed_quote_confirmation, plan_simulated_fill, provision_counterparty,
+)
 
 
 def resting_makers_select(asset_id: int, user_id: int, payload: OrderCreate) -> Select[tuple[Order]]:
@@ -106,7 +110,9 @@ def place_order(
     symbol = db.execute(select(MarketSymbol).where(MarketSymbol.symbol == payload.symbol, MarketSymbol.is_active.is_(True)).with_for_update()).scalar_one_or_none()
     if symbol is None:
         raise HTTPException(status_code=400, detail="Unknown or inactive stock symbol")
-    quote = order_reference_quote(db, payload.symbol)
+    displayed = payload.simulate_at_displayed_price
+    quote = (db.get(MarketQuoteCache, payload.symbol, populate_existing=True)
+             if displayed else order_reference_quote(db, payload.symbol))
     if payload.expected_quote_observed_at is not None:
         if quote is None:
             raise HTTPException(status_code=400, detail="No current quote available to confirm against")
@@ -115,6 +121,14 @@ def place_order(
         if quote.quote_at != expected_quote_at:
             raise HTTPException(status_code=400, detail="Quote has changed since preview; request a new preview")
     require_price_in_band(quote, payload.limit_price)
+    if displayed:
+        if not settings.simulated_liquidity_enabled:
+            raise HTTPException(status_code=400, detail="Displayed-price simulation is unavailable")
+        if (not payload.displayed_quote_confirmation or not quote.source or quote.fetched_at is None
+                or quote.fetched_at > datetime.now(timezone.utc).replace(tzinfo=None)
+                or not compare_digest(payload.displayed_quote_confirmation,
+                                      displayed_quote_confirmation(user_id, payload, quote))):
+            raise HTTPException(status_code=400, detail="Displayed quote changed or was not confirmed; request a new preview")
 
     asset = db.execute(select(Asset).where(Asset.symbol == payload.symbol)).scalar_one_or_none()
     if asset is not None and asset.asset_type != "stock":
@@ -124,10 +138,16 @@ def place_order(
         db.add(asset)
         db.flush()
 
-    makers = db.execute(resting_makers_select(asset.id, user_id, payload).with_for_update()).scalars().all()
+    makers = [] if displayed else db.execute(
+        resting_makers_select(asset.id, user_id, payload).with_for_update()
+    ).scalars().all()
     slices = allocate_slices(payload.quantity, makers)
     remaining = payload.quantity - sum((qty for _, qty in slices), Decimal(0))
-    simulated, remainder_reason = plan_simulated_fill(payload.side, payload.limit_price, remaining, quote)
+    simulated, remainder_reason = plan_simulated_fill(
+        payload.side, payload.limit_price, remaining, quote, displayed_price=displayed,
+    )
+    if displayed and simulated is None:
+        raise HTTPException(status_code=400, detail=remainder_reason or "Displayed-price simulation is unavailable")
 
     users = {account_id: _lock_user(db, account_id)
              for account_id in sorted({user_id, *(maker.user_id for maker in makers)})}

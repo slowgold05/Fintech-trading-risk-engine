@@ -28,6 +28,9 @@ function tradeTimestamp(trade: TradeResponse) {
 
 function tradeOrigin(trade: ActivityTrade) {
   if (trade.demo_seed) return "Demo seed";
+  if (trade.displayed_quote_at) {
+    return `Displayed-price simulation, ${trade.simulated_quote_source}, quote observed ${trade.displayed_quote_at}`;
+  }
   if (trade.simulated_quote_date) {
     return `Paper fill · ${trade.simulated_quote_date} · ${trade.simulated_quote_source ?? "Provider unavailable"}`;
   }

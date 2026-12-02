@@ -258,6 +258,26 @@ describe("Trades order details", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("shows saved displayed-price provenance independently of execution time", async () => {
+    fetchTrades.mockResolvedValue({ trades: [] });
+    fetchOrders.mockResolvedValue({ orders: [order({ status: "filled", order_type: "market" })] });
+    fetchOrderDetail.mockResolvedValue(detail({
+      status: "filled", order_type: "market", fills: [fill({
+        trade_id: 21, mode: "displayed_simulated", execution_price: "354.000001",
+        simulated_quote_source: "yahoo", displayed_quote_at: "2026-03-14T22:27:42.123456Z",
+      })],
+    }));
+
+    renderTrades();
+    await openDetails("Details for AAPL order 7");
+    const receipt = await screen.findByTestId("order-receipt");
+    expect(within(receipt).getByText("354.000001 USD")).toBeInTheDocument();
+    expect(within(receipt).getByText(/Displayed-price simulation/)).toHaveTextContent(
+      "yahoo, quote observed 2026-03-14T22:27:42.123456Z",
+    );
+    expect(receipt).toHaveTextContent("13:04:05");
+  });
+
   it("distinguishes a real zero-fill order from an empty later page", async () => {
     fetchTrades.mockResolvedValue({ trades: [] });
     fetchOrders.mockResolvedValue({ orders: [order({ id: 3 }), order({ id: 4, symbol: "IBM" })] });

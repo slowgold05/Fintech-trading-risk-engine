@@ -95,6 +95,31 @@ describe("normalizeOrderDecimal", () => {
 });
 
 describe("previewOrder", () => {
+  it("requires an explicit matching displayed-price preview contract", async () => {
+    const request: OrderPreviewPayload = {
+      symbol: "AAPL", side: "buy", order_type: "market", quantity: "1.500000",
+      simulate_at_displayed_price: true,
+    };
+    const confirmation = "a".repeat(64);
+    const fill = {
+      counterparty: "simulated", quantity: "1.000000", execution_price: "10.250001",
+      displayed_quote_at: QUOTE_AT, simulated_quote_source: "yahoo",
+    };
+    const snapshot = contract({
+      order_type: "market", limit_price: null, initial_reservation: "10.25",
+      estimated_fills: [fill], remainder_reason: "The unfilled shares will be canceled.",
+      displayed_quote_confirmation: confirmation,
+    });
+    respond(snapshot);
+    await expect(previewOrder(request)).resolves.toMatchObject({
+      displayed_quote_confirmation: confirmation, estimated_fills: [{ ...fill, counterparty: "displayed" }],
+    });
+    expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).toEqual(request);
+    await expectRejected({ ...snapshot, displayed_quote_confirmation: undefined }, request);
+    await expectRejected({ ...snapshot, estimated_fills: [{ ...fill, displayed_quote_at: "2026-11-07T00:00:00Z" }] }, request);
+    await expectRejected(snapshot, { ...request, simulate_at_displayed_price: false });
+  });
+
   it("validates the quantities, prices and reference date for simulated previews", async () => {
     const fill = {
       counterparty: "simulated",

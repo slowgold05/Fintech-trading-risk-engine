@@ -3,7 +3,7 @@ import { ORDER_ATTEMPT_SLOT } from "./orderAttemptSlot";
 export { clearPersistedOrderAttempt } from "./orderAttemptSlot";
 
 export type PersistedAttempt = {
-  payload: OrderPreviewPayload & { expected_quote_observed_at?: string };
+  payload: OrderPreviewPayload & { expected_quote_observed_at?: string; displayed_quote_confirmation?: string };
   key: string;
 };
 
@@ -31,6 +31,10 @@ function parseAttempt(value: unknown): PersistedAttempt | null {
   }
   const quote = payload.expected_quote_observed_at;
   if (quote !== undefined && (typeof quote !== "string" || !quote || !Number.isFinite(Date.parse(quote)))) return null;
+  const confirmation = payload.displayed_quote_confirmation;
+  if (payload.simulate_at_displayed_price === true) {
+    if (payload.order_type !== "market" || typeof confirmation !== "string" || !/^[0-9a-f]{64}$/.test(confirmation)) return null;
+  } else if (payload.simulate_at_displayed_price !== undefined || confirmation !== undefined) return null;
   // Keep the literal request fields. Formatting them again changes the replay fingerprint.
   return {
     key: value.key,
@@ -41,6 +45,8 @@ function parseAttempt(value: unknown): PersistedAttempt | null {
       quantity: payload.quantity,
       ...(typeof payload.limit_price === "string" ? { limit_price: payload.limit_price } : {}),
       ...(typeof quote === "string" ? { expected_quote_observed_at: quote } : {}),
+      ...(typeof confirmation === "string"
+        ? { simulate_at_displayed_price: true, displayed_quote_confirmation: confirmation } : {}),
     },
   };
 }

@@ -17,6 +17,7 @@ export interface OrderPreviewPayload {
   order_type: "limit" | "market";
   quantity: string;
   limit_price?: string;
+  simulate_at_displayed_price?: boolean;
 }
 
 export interface OrderPreviewResponse {
@@ -38,6 +39,7 @@ export interface OrderPreviewResponse {
   unfilled_quantity: string | null;
   estimated_fills?: EstimatedFill[] | null;
   remainder_reason?: string | null;
+  displayed_quote_confirmation?: string;
 }
 
 type EstimatedFill = {
@@ -46,6 +48,7 @@ type EstimatedFill = {
 } & (
   | { counterparty: "user" }
   | { counterparty: "simulated"; simulated_quote_date: string; simulated_quote_source?: string | null }
+  | { counterparty: "displayed"; displayed_quote_at: string; simulated_quote_source: string }
 );
 
 type PreviewStatus = OrderPreviewResponse["status"];
@@ -57,6 +60,7 @@ interface NormalizedPreviewRequest {
   order_type: OrderType;
   quantity: string;
   limit_price?: string;
+  simulate_at_displayed_price?: boolean;
 }
 
 function failResponse(): never {
@@ -172,6 +176,10 @@ function normalizeRequest(payload: OrderPreviewPayload): NormalizedPreviewReques
     order_type: payload.order_type,
     quantity,
   };
+  if (payload.simulate_at_displayed_price) {
+    if (payload.order_type !== "market") throw new Error(REQUEST_ERROR);
+    request.simulate_at_displayed_price = true;
+  }
   if (payload.order_type === "market") return request;
   if (typeof payload.limit_price !== "string") throw new Error(REQUEST_ERROR);
   const limit_price = normalizeOrderDecimal(payload.limit_price);
@@ -287,6 +295,13 @@ export function parseEstimatedExecution(
     if (quantityUnits === 0n || cents === 0n) failResponse();
     totalQuantity += quantityUnits;
     totalCents += cents;
+    if (fill.displayed_quote_at !== undefined) {
+      if (fills.length !== 1 || fill.counterparty !== "simulated" || fill.simulated_quote_date !== undefined
+          || !isUtcTimestamp(fill.displayed_quote_at)
+          || typeof fill.simulated_quote_source !== "string" || !fill.simulated_quote_source.trim()) failResponse();
+      return { counterparty: "displayed", quantity, execution_price,
+        displayed_quote_at: fill.displayed_quote_at, simulated_quote_source: fill.simulated_quote_source };
+    }
     if (fill.counterparty === "user" && fill.simulated_quote_date === undefined) {
       return { counterparty: "user", quantity, execution_price };
     }
@@ -361,6 +376,14 @@ function parseOrderPreview(data: unknown, request: NormalizedPreviewRequest): Or
     if (sell_available === null || scaled6(sell_available) < scaled6(quantity)) failResponse();
   }
 
+  const execution = parseEstimatedExecution(data, { ...estimates, quote_observed_at });
+  const displayed = execution.estimated_fills?.find((fill) => fill.counterparty === "displayed");
+  const confirmation = data.displayed_quote_confirmation;
+  if (request.simulate_at_displayed_price && statusValue === "eligible") {
+    if (!displayed || utcMicrosKey(displayed.displayed_quote_at) > utcMicrosKey(readAtRaw)
+        || typeof confirmation !== "string" || !/^[0-9a-f]{64}$/.test(confirmation)) failResponse();
+  } else if (displayed || confirmation !== undefined) failResponse();
+
   return {
     symbol: request.symbol,
     side,
@@ -375,7 +398,8 @@ function parseOrderPreview(data: unknown, request: NormalizedPreviewRequest): Or
     buying_power,
     sell_available,
     ...estimates,
-    ...parseEstimatedExecution(data, { ...estimates, quote_observed_at }),
+    ...execution,
+    ...(typeof confirmation === "string" ? { displayed_quote_confirmation: confirmation } : {}),
   };
 }
 

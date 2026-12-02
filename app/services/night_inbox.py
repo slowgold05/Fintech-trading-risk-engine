@@ -119,12 +119,14 @@ def _fills(owner_id: int, latest_reset):
         )
         .exists()
     )
+    displayed = Trade.simulated_quote_date.is_(None) & Trade.simulated_quote_source.is_not(None)
     return (
         event_projection(
             literal("fill:") + cast(Trade.id, String), literal("fill"), Trade.executed_at,
             symbol=Asset.symbol, order_id=Trade.order_id, side=Trade.side, quantity=Trade.quantity,
-            price=Trade.price_at_execution, quote_at=Trade.simulated_quote_at,
+            price=Trade.price_at_execution, quote_at=case((~displayed, Trade.simulated_quote_at)),
             session_date=Trade.simulated_quote_date, provider=Trade.simulated_quote_source,
+            observed_at=case((displayed, Trade.simulated_quote_at)),
         )
         .select_from(Trade)
         .join(Asset, Asset.id == Trade.asset_id)

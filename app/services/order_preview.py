@@ -26,7 +26,9 @@ from app.services.order_book import allocate_slices, resting_makers_select
 from app.services.pretrade_controls import (
     _price_band_problem, order_reference_quote, require_stock_concentration, trading_halt_reason,
 )
-from app.services.simulated_liquidity import plan_simulated_fill, simulated_provenance
+from app.services.simulated_liquidity import (
+    displayed_quote_confirmation, plan_simulated_fill, simulated_provenance,
+)
 from app.services.trade_execution import notional_amount, reserved_cash, reserved_shares
 
 
@@ -66,7 +68,9 @@ def _preview_snapshot(db: Session, owner: User, payload: OrderCreate, read_at: d
     symbol = db.execute(
         select(MarketSymbol).where(MarketSymbol.symbol == payload.symbol, MarketSymbol.is_active.is_(True))
     ).scalar_one_or_none()
-    quote = order_reference_quote(db, payload.symbol, now=read_at)
+    displayed = payload.simulate_at_displayed_price
+    quote = (db.get(MarketQuoteCache, payload.symbol, populate_existing=True)
+             if displayed else order_reference_quote(db, payload.symbol, now=read_at))
     asset = db.execute(select(Asset).where(Asset.symbol == payload.symbol)).scalar_one_or_none()
     observed_at = None if quote is None else quote.quote_at
 
@@ -107,6 +111,8 @@ def _preview_snapshot(db: Session, owner: User, payload: OrderCreate, read_at: d
             estimates = {field: None for field in ESTIMATE_FIELDS}
         if settings.simulated_liquidity_enabled:
             estimates.update(estimated_fills=estimated_fills, remainder_reason=remainder_reason)
+        if displayed and status == "eligible":
+            estimates["displayed_quote_confirmation"] = displayed_quote_confirmation(owner_id, payload, quote)
         return {
             "symbol": payload.symbol,
             "side": payload.side,
@@ -134,13 +140,21 @@ def _preview_snapshot(db: Session, owner: User, payload: OrderCreate, read_at: d
     if asset is not None and asset.asset_type != "stock":
         return finish("blocked", "Symbol is registered as another asset type")
 
+    if displayed and (not settings.simulated_liquidity_enabled or not quote.source
+                      or quote.fetched_at is None or quote.fetched_at > read_at):
+        return finish("unavailable", "Displayed-price simulation is unavailable")
+
     # A missing asset is an empty book. Do not insert a row and do not query a null id.
     makers = []
-    if asset is not None:
+    if asset is not None and not displayed:
         makers = db.execute(resting_makers_select(asset.id, owner_id, payload)).scalars().all()
     slices = _slice_copies(allocate_slices(payload.quantity, makers))
     remaining_quantity = payload.quantity - sum((item["quantity"] for item in slices), Decimal(0))
-    simulated, remainder_reason = plan_simulated_fill(payload.side, payload.limit_price, remaining_quantity, quote)
+    simulated, remainder_reason = plan_simulated_fill(
+        payload.side, payload.limit_price, remaining_quantity, quote, displayed_price=displayed,
+    )
+    if displayed and simulated is None:
+        return finish("blocked", remainder_reason)
     simulated_notional = Decimal(0) if simulated is None else notional_amount(simulated.quantity, simulated.price)
 
     reservation: Decimal | None = None
@@ -198,7 +212,7 @@ def _preview_snapshot(db: Session, owner: User, payload: OrderCreate, read_at: d
         estimated_fills.append({
             "counterparty": "simulated", "quantity": _quantity(simulated.quantity),
             "execution_price": _quantity(simulated.price),
-            **simulated_provenance(simulated.quote_date, simulated.quote_source),
+            **simulated_provenance(simulated.quote_date, simulated.quote_source, simulated.quote_at),
         })
         fill_quantity += simulated.quantity
         fill_notional += simulated_notional

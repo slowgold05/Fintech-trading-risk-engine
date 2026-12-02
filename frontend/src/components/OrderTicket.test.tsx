@@ -312,6 +312,36 @@ describe("OrderTicket", () => {
     }));
   });
 
+  it("opts in only for a market order and confirms the displayed quote", async () => {
+    open();
+    draft();
+    setValue("Order type", "market");
+    const option = screen.getByRole("checkbox", { name: "Simulate at displayed price" });
+    expect(option).not.toBeChecked();
+    fireEvent.click(option);
+    const confirmation = "a".repeat(64);
+    previewOrder.mockResolvedValueOnce(validPreview({
+      order_type: "market", limit_price: null, displayed_quote_confirmation: confirmation,
+      estimated_fill_quantity: "1.000000", estimated_fill_notional: "354.00", unfilled_quantity: "0.000000",
+      estimated_fills: [{
+        counterparty: "displayed", quantity: "1.000000", execution_price: "354.000001",
+        displayed_quote_at: "2026-11-06T15:00:01.123456Z", simulated_quote_source: "yahoo",
+      }],
+    }));
+    clickButton("Preview order");
+    expect(await screen.findByText(/shares at \$354.000001/)).toHaveTextContent(
+      "Displayed-price simulation, yahoo, quote observed 2026-11-06T15:00:01.123456Z",
+    );
+    expect(previewOrder).toHaveBeenCalledWith(expect.objectContaining({ simulate_at_displayed_price: true }));
+    expect(createOrder).not.toHaveBeenCalled();
+    createOrder.mockResolvedValueOnce(placedOrder({ order_type: "market", status: "filled" }));
+    clickButton("Confirm paper order");
+    await waitFor(() => expect(createOrder.mock.calls[0]?.[0]).toMatchObject({
+      order_type: "market", simulate_at_displayed_price: true, displayed_quote_confirmation: confirmation,
+    }));
+    await waitFor(() => expect(option).not.toBeChecked());
+  });
+
   it("confirms captured strings with a UUID key and refreshes orders, trades, portfolio, and risk", async () => {
     const invalidate = open();
     draft();

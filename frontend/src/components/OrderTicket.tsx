@@ -40,6 +40,7 @@ type DraftValues = {
   limitPrice: string;
   side: TradeSide;
   orderType: OrderType;
+  simulateAtDisplayedPrice: boolean;
 };
 
 function formatExactDecimal(value: string): string {
@@ -99,6 +100,10 @@ function capturedFromPreview(preview: OrderPreviewResponse): PersistedAttempt["p
   if (preview.quote_observed_at !== null) {
     payload.expected_quote_observed_at = preview.quote_observed_at;
   }
+  if (preview.displayed_quote_confirmation) {
+    payload.simulate_at_displayed_price = true;
+    payload.displayed_quote_confirmation = preview.displayed_quote_confirmation;
+  }
   return payload;
 }
 
@@ -106,7 +111,9 @@ function draftsMatch(preview: OrderPreviewResponse, draft: DraftValues): boolean
   if (draft.symbol.trim().toUpperCase() !== preview.symbol) return false;
   if (draft.side !== preview.side || draft.orderType !== preview.order_type) return false;
   if (normalizeOrderDecimal(draft.quantity) !== preview.quantity) return false;
-  if (preview.order_type === "market") return true;
+  if (preview.order_type === "market") {
+    return Boolean(preview.displayed_quote_confirmation) === draft.simulateAtDisplayedPrice;
+  }
   return normalizeOrderDecimal(draft.limitPrice) === preview.limit_price;
 }
 
@@ -191,6 +198,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
   const [orderType, setOrderType] = useState<OrderType>(
     pendingPayload?.order_type ?? saved?.orderType ?? (owner ? "market" : "limit"),
   );
+  const [simulateAtDisplayedPrice, setSimulateAtDisplayedPrice] = useState(
+    pendingPayload?.simulate_at_displayed_price ?? false,
+  );
   const [symbol, setSymbol] = useState(
     pendingPayload?.symbol ?? saved?.symbol ?? entrySymbol,
   );
@@ -245,13 +255,14 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     limitPrice: "",
     side: "buy",
     orderType: "limit",
+    simulateAtDisplayedPrice: false,
   });
 
   useEffect(() => {
     const draft = { symbol, quantity, side, orderType, limitPrice, entrySymbol };
     saveDraft(owner, draft);
   }, [owner, symbol, quantity, side, orderType, limitPrice, entrySymbol]);
-  const draft: DraftValues = { symbol, quantity, limitPrice, side, orderType };
+  const draft: DraftValues = { symbol, quantity, limitPrice, side, orderType, simulateAtDisplayedPrice };
   // Handlers read these refs to see the latest committed values. Sync them at commit,
   // before any handler can run, so a discarded render never leaks into a confirmation.
   useLayoutEffect(() => {
@@ -306,6 +317,8 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     if (patch.limitPrice !== undefined) setLimitPrice(patch.limitPrice);
     if (patch.side !== undefined) setSide(patch.side);
     if (patch.orderType !== undefined) setOrderType(patch.orderType);
+    if (patch.orderType === "limit") setSimulateAtDisplayedPrice(false);
+    if (patch.simulateAtDisplayedPrice !== undefined) setSimulateAtDisplayedPrice(patch.simulateAtDisplayedPrice);
   }
 
   function updateStepUpCode(value: string) {
@@ -349,6 +362,8 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     };
     if (values.orderType === "limit" && nextLimit !== null) {
       payload.limit_price = nextLimit;
+    } else if (values.orderType === "market" && values.simulateAtDisplayedPrice) {
+      payload.simulate_at_displayed_price = true;
     }
     return payload;
   }
@@ -361,8 +376,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
 
     const requestRevision = ++previewRevisionRef.current;
     setImpact(null);
-    setImpactMessage("Calculating estimated impact…");
-    if (owner) void loadImpact(payload, requestRevision);
+    const useDisplayedPrice = payload.simulate_at_displayed_price;
+    setImpactMessage(useDisplayedPrice ? "" : "Calculating estimated impact…");
+    if (owner && !useDisplayedPrice) void loadImpact(payload, requestRevision);
     previewRef.current = null;
     setPreviewPending(true);
     setPreview(null);
@@ -376,6 +392,11 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
       if (!mountedRef.current || requestRevision !== previewRevisionRef.current) return;
       previewRef.current = result;
       setPreview(result);
+      const displayedFill = result.estimated_fills?.find((fill) => fill.counterparty === "displayed");
+      if (owner && displayedFill) {
+        setImpactMessage("Calculating estimated impact…");
+        void loadImpact({ ...payload, quantity: displayedFill.quantity }, requestRevision, displayedFill.execution_price);
+      }
       setPreviewConfirmable(
         result.status === "eligible" && typeof result.step_up_required === "boolean",
       );
@@ -392,9 +413,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     }
   }
 
-  async function loadImpact(payload: OrderPreviewPayload, revision: number) {
+  async function loadImpact(payload: OrderPreviewPayload, revision: number, displayedPrice?: string) {
     try {
-      const reference = payload.limit_price ?? (await fetchSymbolQuote(payload.symbol)).price;
+      const reference = displayedPrice ?? payload.limit_price ?? (await fetchSymbolQuote(payload.symbol)).price;
       const price = reference === null ? null : normalizeOrderDecimal(String(reference));
       if (price === null) throw new Error("Missing reference price");
       const { symbol, side, order_type, quantity } = payload;
@@ -488,6 +509,7 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     setPreviewConfirmable(false);
     const message = orderStatusMessage(result);
     setSuccessMessage(message);
+    setSimulateAtDisplayedPrice(false);
     if (onSubmitted) {
       saveDraft(owner, null);
       onSubmitted(result.id);
@@ -550,6 +572,13 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
           </Field>
         )}
       </div>
+      {orderType === "market" && (
+        <label>
+          <input type="checkbox" checked={simulateAtDisplayedPrice} disabled={financialLocked}
+            onChange={(event) => invalidateFinancialDraft({ simulateAtDisplayedPrice: event.target.checked })} />
+          Simulate at displayed price
+        </label>
+      )}
       <p className="execution-muted">
         {orderType === "market" ? "Unfilled market shares are canceled." : "Unfilled limit shares stay open."}
       </p>
@@ -592,7 +621,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
             <PreviewFact label="Estimated fill quantity" value={displayDecimal(preview.estimated_fill_quantity)} />
             <PreviewFact label="Estimated fill notional" value={displayMoney(preview.estimated_fill_notional)} />
             <PreviewFact label="Unfilled quantity" value={displayDecimal(preview.unfilled_quantity)} />
-            <PreviewFact label="Quote observed" value={formatUtcDateTime(preview.quote_observed_at) ?? "Unavailable"} />
+            {!preview.displayed_quote_confirmation && (
+              <PreviewFact label="Quote observed" value={formatUtcDateTime(preview.quote_observed_at) ?? "Unavailable"} />
+            )}
           </dl>
           {!!preview.estimated_fills?.length && (
             <ul aria-label="Estimated executions">
@@ -601,7 +632,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
                   {formatExactDecimal(fill.quantity)} shares at {formatExactMoney(fill.execution_price)}{" "}
                   ({fill.counterparty === "simulated"
                     ? `${simulatedLiquidityLabel(fill.simulated_quote_date)} · ${fill.simulated_quote_source ?? "Provider unavailable"}`
-                    : "Opposing paper order"})
+                    : fill.counterparty === "displayed"
+                      ? `Displayed-price simulation, ${fill.simulated_quote_source}, quote observed ${fill.displayed_quote_at}`
+                      : "Opposing paper order"})
                 </li>
               ))}
             </ul>

@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from hmac import digest
+import json
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -10,6 +12,7 @@ from app.core.config import settings
 from app.models.asset import Asset
 from app.models.holding import Holding
 from app.models.market_quote_cache import MarketQuoteCache
+from app.schemas.order import OrderCreate
 from app.models.user import LIQUIDITY_PROVIDER_IDENTITY, User
 from app.services.ledger_service import append_event, ensure_opening
 from app.services.trade_execution import add_position, notional_amount
@@ -23,7 +26,7 @@ class SimulatedFill:
     price: Decimal
     quote_at: datetime
     quote_source: str
-    quote_date: date
+    quote_date: date | None
 
 
 def is_confirmed_close(quote: MarketQuoteCache) -> bool:
@@ -36,29 +39,45 @@ def is_confirmed_close(quote: MarketQuoteCache) -> bool:
     return quote.quote_at.date() < fetched_day
 
 
+def displayed_quote_confirmation(user_id: int, payload: OrderCreate, quote: MarketQuoteCache) -> str:
+    snapshot = json.dumps([
+        "displayed-paper-quote-v1", user_id, payload.symbol, payload.side, f"{payload.quantity:.6f}",
+        quote.source, f"{quote.price:.6f}", quote.quote_at.isoformat(), quote.fetched_at.isoformat(),
+    ])
+    return digest(settings.jwt_secret.encode(), snapshot.encode(), "sha256").hex()
+
+
 def plan_simulated_fill(
-    side: str, limit_price: Decimal | None, remaining: Decimal, quote: MarketQuoteCache
+    side: str, limit_price: Decimal | None, remaining: Decimal, quote: MarketQuoteCache,
+    *, displayed_price: bool = False,
 ) -> tuple[SimulatedFill | None, str | None]:
     """Plan one tranche after the caller has validated the quote and matched customers."""
     if not settings.simulated_liquidity_enabled or remaining == 0:
         return None, None
-    if not is_confirmed_close(quote):
+    if not displayed_price and not is_confirmed_close(quote):
         return None, "Waiting for a confirmed end-of-day close."
     if limit_price is not None:
         crosses = limit_price >= quote.price if side == "buy" else limit_price <= quote.price
         if not crosses:
             return None, "The latest close has not reached your limit price."
     quantity = min(remaining, Decimal(settings.simulated_liquidity_max_shares))
+    basis = "displayed price" if displayed_price else "latest close"
     if notional_amount(quantity, quote.price) == 0:
-        return None, "The fill value at the latest close rounds to less than $0.01."
+        return None, f"The fill value at the {basis} rounds to less than $0.01."
     reason = None
     if quantity < remaining:
-        reason = "This order reached the simulated share cap for the latest close."
+        reason = f"This order reached the simulated share cap for the {basis}."
+    if displayed_price:
+        return SimulatedFill(quantity, quote.price, quote.fetched_at, quote.source, None), reason
     return SimulatedFill(quantity, quote.price, quote.quote_at, quote.source, quote.quote_at.date()), reason
 
 
-def simulated_provenance(quote_date: date | None, quote_source: str | None) -> dict:
+def simulated_provenance(
+    quote_date: date | None, quote_source: str | None, quote_at: datetime | None = None,
+) -> dict:
     if quote_date is None:
+        if quote_at is not None and quote_source:
+            return {"displayed_quote_at": quote_at.isoformat() + "Z", "simulated_quote_source": quote_source}
         return {}
     return {"simulated_quote_date": quote_date.isoformat(), "simulated_quote_source": quote_source}
 

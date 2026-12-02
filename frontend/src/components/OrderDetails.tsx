@@ -23,6 +23,9 @@ function executionSummary(detail: OrderDetailResponse): string {
 
 function FillSource({ fill }: { fill: OrderFill }) {
   if (fill.mode === "order_book") return <small>Paper order-book match</small>;
+  if (fill.mode === "displayed_simulated") {
+    return <small>Displayed-price simulation, {fill.simulated_quote_source}, quote observed {fill.displayed_quote_at}</small>;
+  }
   const date = fill.source?.session_date ?? fill.simulated_quote_date;
   const provider = fill.source?.provider;
   return (
