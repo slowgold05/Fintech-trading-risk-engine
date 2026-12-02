@@ -215,8 +215,8 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
   }, [lookupTerm, selectedSymbol, term]);
   const lookupEnabled = !!term && term === lookupTerm && term !== selectedSymbol;
   const lookup = useQuery({
-    queryKey: keys.universe(owner ?? "public", lookupTerm, 20),
-    queryFn: () => fetchMarketUniverse(lookupTerm),
+    queryKey: [...keys.universe(owner ?? "public", lookupTerm, 20), "exact-first"],
+    queryFn: () => fetchMarketUniverse(lookupTerm, 20, 0, true),
     enabled: lookupEnabled,
     retry: false,
   });

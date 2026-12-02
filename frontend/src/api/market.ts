@@ -54,9 +54,10 @@ export async function fetchMarketUniverse(
   search: string,
   limit = 20,
   offset = 0,
+  exactFirst = false,
 ): Promise<MarketUniverseResponse> {
   const response = await apiClient.get<MarketUniverseResponse>("/market/universe", {
-    params: { search, limit, offset },
+    params: { search, limit, offset, ...(exactFirst ? { exact_first: true } : {}) },
   });
   return response.data;
 }

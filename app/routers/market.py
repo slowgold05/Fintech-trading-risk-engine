@@ -311,6 +311,7 @@ def market_universe(
     limit: int = Query(default=100, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None, max_length=50),
+    exact_first: bool = False,
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
@@ -339,6 +340,8 @@ def market_universe(
         query = query.filter(MarketSymbol.symbol.in_(visible))
 
     total = query.count()
+    if exact_first and term:
+        query = query.order_by(case((func.upper(MarketSymbol.symbol) == term.upper(), 0), else_=1))
     # Held names sort first so one offset/limit ordering never repeats a row.
     if held:
         query = query.order_by(

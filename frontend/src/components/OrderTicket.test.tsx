@@ -267,8 +267,10 @@ describe("OrderTicket", () => {
   it("charts a company selection and exact tickers, clearing the old chart on input changes", async () => {
     const apple = { symbol: "AAPL", company_name: "Apple Inc.", in_featured_universe: true };
     const microsoft = { symbol: "MSFT", company_name: "Microsoft Corp.", in_featured_universe: true };
-    vi.mocked(fetchMarketUniverse).mockImplementation(async (term) => {
-      const items = term === "APPLE INC" || term === "AAPL" ? [apple] : term === "MSFT" ? [microsoft] : [];
+    const visa = { symbol: "V", company_name: "Visa Inc.", in_featured_universe: true };
+    vi.mocked(fetchMarketUniverse).mockImplementation(async (term, _limit, _offset, exactFirst) => {
+      const items = term === "APPLE INC" || term === "AAPL" ? [apple]
+        : term === "MSFT" ? [microsoft] : term === "V" && exactFirst ? [visa] : [];
       return { items, limit: 20, offset: 0, total: items.length } as Awaited<ReturnType<typeof fetchMarketUniverse>>;
     });
     vi.mocked(fetchCachedSeries).mockResolvedValue({
@@ -317,9 +319,11 @@ describe("OrderTicket", () => {
     expect(createOrder).not.toHaveBeenCalled();
 
     cleanup();
-    open("?symbol=AAPL");
-    expect(await screen.findByRole("region", { name: "AAPL daily price history" })).toBeInTheDocument();
+    open("?symbol=V");
+    expect(await screen.findByRole("region", { name: "V daily price history" })).toBeInTheDocument();
     expect(await screen.findByText("Daily closing prices could not be loaded.")).toBeInTheDocument();
+    expect(fetchMarketUniverse).toHaveBeenLastCalledWith("V", 20, 0, true);
+    expect(fetchDailyHistory).toHaveBeenLastCalledWith("V", "massive", "split_adjusted", "1m");
   });
 
   it("previews a normalized string payload and does not create an order", async () => {
