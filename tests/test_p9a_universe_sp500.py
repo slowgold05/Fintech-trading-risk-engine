@@ -80,6 +80,22 @@ def test_universe_search_member_matches_lowercase_ticker_and_company_name(client
     assert [item["symbol"] for item in by_name.json()["items"]] == [MEMBER]
 
 
+def test_universe_exact_first_resolves_visa_before_pagination(client, db_session, monkeypatch):
+    competitors = [f"AV{i:02}" for i in range(21)]
+    featured = {*competitors, "V"}
+    monkeypatch.setattr("app.routers.market._featured_universe_tickers", lambda: featured)
+    for symbol in (*competitors, "V", "AVOUTSIDE"):
+        _active_symbol(db_session, symbol)
+    db_session.commit()
+
+    params = {"search": "v", "limit": 20}
+    ordinary = client.get("/market/universe", params=params).json()
+    exact = client.get("/market/universe", params={**params, "exact_first": True}).json()
+    assert ordinary["total"] == exact["total"] == 22
+    assert [item["symbol"] for item in ordinary["items"]] == competitors[:20]
+    assert [item["symbol"] for item in exact["items"]] == ["V", *competitors[:19]]
+
+
 def test_universe_search_labels_explicit_non_member(client, db_session):
     _active_symbol(db_session, MEMBER)
     _active_symbol(db_session, OUTSIDER)

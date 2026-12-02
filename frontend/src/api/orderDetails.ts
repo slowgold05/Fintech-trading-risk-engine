@@ -10,7 +10,8 @@ const MONEY_SIGNED = /^-?(?:0|[1-9]\d*)\.\d{2}$/;
 const UTC_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$/;
 
 export interface OrderFill {
-  mode: "eod_simulated" | "order_book";
+  mode: "eod_simulated" | "displayed_simulated" | "order_book";
+  displayed_quote_at?: string;
   source: Provenance | null;
   simulated_quote_source?: string;
   trade_id: number;
@@ -145,6 +146,8 @@ function parseFill(value: unknown, afterId: number): OrderFill {
   const date = session ?? parseSimulatedDate(reported?.session_date ?? undefined).simulated_quote_date;
   const nativeProvider = typeof value.simulated_quote_source === "string" ? value.simulated_quote_source.trim() : "";
   const provider = nativeProvider || (reported?.session_date === date && typeof reported?.provider === "string" ? reported.provider.trim() : "");
+  const displayed = value.displayed_quote_at === undefined ? undefined : requireUtc(value.displayed_quote_at);
+  if (displayed && (date || !nativeProvider)) fail();
   const source: Provenance | null = date && provider
     ? { provider, basis: "raw", session_date: date, observed_at: null, coverage: "available" }
     : null;
@@ -157,7 +160,8 @@ function parseFill(value: unknown, afterId: number): OrderFill {
     executed_at: requireUtc(value.executed_at),
     ...(date ? { simulated_quote_date: date } : {}),
     ...(provider && date ? { simulated_quote_source: provider } : {}),
-    mode: date || value.mode === "eod_simulated" ? "eod_simulated" : "order_book",
+    ...(displayed ? { displayed_quote_at: displayed, simulated_quote_source: nativeProvider } : {}),
+    mode: displayed ? "displayed_simulated" : date || value.mode === "eod_simulated" ? "eod_simulated" : "order_book",
     source,
   };
 }

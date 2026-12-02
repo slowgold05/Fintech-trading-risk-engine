@@ -13,7 +13,11 @@ from app.models.order_request import OrderRequest
 
 
 def request_fingerprint(operation: str, payload: BaseModel) -> str:
-    body = {"operation": operation, "payload": payload.model_dump(mode="json")}
+    fields = payload.model_dump(mode="json")
+    if operation == "order" and fields.get("simulate_at_displayed_price") is False:
+        fields.pop("simulate_at_displayed_price")
+        fields.pop("displayed_quote_confirmation")
+    body = {"operation": operation, "payload": fields}
     return sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 

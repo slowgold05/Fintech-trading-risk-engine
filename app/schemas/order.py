@@ -12,9 +12,15 @@ class OrderCreate(BaseModel):
     quantity: Decimal = Field(gt=0, max_digits=18, decimal_places=6)
     limit_price: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=6)
     expected_quote_observed_at: datetime | None = None
+    simulate_at_displayed_price: bool = False
+    displayed_quote_confirmation: str | None = Field(default=None, pattern=r"^[0-9]{1,12}\.[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def price_matches_type(self):
+        if self.simulate_at_displayed_price and self.order_type != "market":
+            raise ValueError("Displayed-price simulation requires a market order")
+        if self.displayed_quote_confirmation is not None and not self.simulate_at_displayed_price:
+            raise ValueError("Displayed quote confirmation requires displayed-price simulation")
         if (self.order_type == "limit") != (self.limit_price is not None):
             raise ValueError("limit orders require a price; market orders cannot set one")
         if self.limit_price is not None and self.quantity * self.limit_price < Decimal("0.005"):

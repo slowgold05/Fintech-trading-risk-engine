@@ -134,6 +134,89 @@ def test_solo_market_buy_sell_provenance_idempotency_and_ledger(client, auth_hea
     assert client.get("/trades/", headers={"Authorization": f"Bearer {system_token}"}).status_code == 401
 
 
+def test_aapl_displayed_price_requires_matching_preview_and_keeps_default_and_risk(
+    client, auth_headers, db_session, refresh, monkeypatch,
+):
+    execution_time = CLOCK + timedelta(seconds=10)
+
+    class ExecutionDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return execution_time if tz is None else execution_time.replace(tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("app.services.order_book.datetime", ExecutionDatetime)
+    headers = auth_headers()
+    refresh(QUOTES[2])
+    quote = db_session.get(MarketQuoteCache, "AAPL")
+    quote.fetched_at = datetime(2026, 11, 17, 22, 27, 42, 123456)
+    db_session.commit()
+
+    canceled = _place(client, headers, _order())
+    assert canceled["status"] == "canceled"
+    assert "Waiting for a confirmed end-of-day close" in canceled["remainder_reason"]
+    assert db_session.scalar(select(func.count(Trade.id))) == 0
+
+    opted_in = {**_order(), "simulate_at_displayed_price": True}
+    def submit(body):
+        return client.post("/orders/", headers={**headers, "Idempotency-Key": str(uuid4())}, json=body)
+
+    assert submit(opted_in).status_code == 400
+    assert submit({**_order(limit="350"), "simulate_at_displayed_price": True}).status_code == 422
+    assert _preview(client, headers, {**opted_in, "side": "sell"})["status"] == "blocked"
+
+    preview = _preview(client, headers, opted_in)
+    assert preview["estimated_fills"] == [{
+        "counterparty": "simulated", "quantity": "1.000000", "execution_price": "351.910004",
+        "displayed_quote_at": "2026-11-17T00:00:00Z", "simulated_quote_source": "yahoo",
+    }]
+    body = {**opted_in, "displayed_quote_confirmation": preview["displayed_quote_confirmation"]}
+    for field, changed in (
+        ("price", Decimal("351.910005")), ("source", "other"),
+        ("fetched_at", quote.fetched_at + timedelta(microseconds=1)),
+    ):
+        quote = db_session.get(MarketQuoteCache, "AAPL")
+        original = getattr(quote, field)
+        setattr(quote, field, changed)
+        db_session.commit()
+        rejection = submit(body)
+        assert rejection.status_code == 400
+        assert "request a new preview" in rejection.json()["detail"]
+        setattr(db_session.get(MarketQuoteCache, "AAPL"), field, original)
+        db_session.commit()
+
+    owner = db_session.scalar(select(User).where(User.email == "user@example.com"))
+    original_cash = owner.cash_balance
+    owner.cash_balance = Decimal("1")
+    db_session.commit()
+    rejected = submit(body)
+    assert rejected.status_code == 400
+    assert rejected.json()["detail"] == "Insufficient buying power"
+    db_session.get(User, owner.id).cash_balance = original_cash
+    db_session.commit()
+    assert db_session.scalar(select(func.count(Trade.id))) == 0
+
+    key = str(uuid4())
+    filled = _place(client, headers, body, key)
+    assert filled["status"] == "filled"
+    execution_time = CLOCK + timedelta(minutes=5)
+    expired = submit(body)
+    assert expired.status_code == 400
+    assert "confirmation expired" in expired.json()["detail"]
+    assert _place(client, headers, body, key) == filled
+    assert "simulated_quote_date" not in filled
+    detail = _detail(client, headers, filled)
+    assert detail["total_fill_count"] == 1
+    fill = detail["fills"][0]
+    assert fill["execution_price"] == "351.910004"
+    assert fill["simulated_quote_source"] == "yahoo"
+    assert fill["displayed_quote_at"] == preview["quote_observed_at"] == "2026-11-17T00:00:00Z"
+    assert fill["executed_at"] == "2026-11-18T12:00:10Z"
+    assert "simulated_quote_date" not in fill
+    assert _place(client, headers, _order())["status"] == "canceled"
+    assert db_session.scalar(select(func.count(Trade.id))) == 2
+    assert reconcile(db_session)["failures"] == []
+
+
 def test_customer_price_time_priority_then_capped_simulated_market_remainder(
     client, auth_headers, db_session, refresh, monkeypatch,
 ):

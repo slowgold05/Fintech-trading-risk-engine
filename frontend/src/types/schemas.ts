@@ -183,6 +183,7 @@ export interface TradeResponse {
     quote_at: string | null;
   };
   simulated_quote_date?: string;
+  displayed_quote_at?: string;
   simulated_quote_source?: string | null;
 }
 
@@ -215,6 +216,7 @@ export interface OrderResponse {
   created_at: string;
   trade_ids?: number[];
   simulated_quote_date?: string;
+  displayed_quote_at?: string;
   simulated_quote_source?: string | null;
   remainder_reason?: string;
 }
@@ -226,6 +228,8 @@ export interface CreateOrderPayload {
   order_type: "limit" | "market";
   limit_price?: number | string;
   expected_quote_observed_at?: string;
+  simulate_at_displayed_price?: boolean;
+  displayed_quote_confirmation?: string;
 }
 
 export type ValuationStatus = "complete" | "incomplete";

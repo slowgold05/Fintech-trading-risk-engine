@@ -169,6 +169,18 @@ describe("fetchOrderDetail", () => {
     expect((await fetchOrderDetail(42)).reservation).toEqual({ amount: "0.000000", unit: "shares" });
   });
 
+  it("recognizes displayed-price fills without inventing a close session", async () => {
+    respond(detail({
+      total_fill_count: 1, filled_quantity: "1.250000", remaining_quantity: "0.750000",
+      fills: [fill({ displayed_quote_at: CREATED, simulated_quote_source: "yahoo" })],
+    }));
+    const [execution] = (await fetchOrderDetail(42)).fills;
+    expect(execution).toMatchObject({
+      mode: "displayed_simulated", displayed_quote_at: CREATED, simulated_quote_source: "yahoo",
+    });
+    expect(execution.simulated_quote_date).toBeUndefined();
+  });
+
   it("normalizes persisted close provenance and leaves an unknown provider unavailable", async () => {
     for (const provider of ["yahoo", undefined]) {
       respond(detail({

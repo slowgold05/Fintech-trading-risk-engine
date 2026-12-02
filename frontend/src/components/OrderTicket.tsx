@@ -1,10 +1,10 @@
 import { loadDraft, saveDraft } from "../night/shell/ticketDraft";
-import { refreshExecution } from "../night/api";
+import { keys, refreshExecution } from "../night/api";
 import { previewTradeImpact } from "../api/tradeImpact";
-import { fetchSymbolQuote } from "../api/market";
+import { fetchMarketUniverse, fetchSymbolQuote } from "../api/market";
 import type { TradeImpactResponse } from "../types/schemas";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { Button, Field, State } from "../night/kit";
 import { useSearchParams } from "react-router-dom";
@@ -14,6 +14,7 @@ import {
   type OrderPreviewPayload,
   type OrderPreviewResponse,
 } from "../api/orderPreview";
+import { SymbolSparkline } from "./market/SymbolHistory";
 import { createOrder } from "../api/orders";
 import { useToast } from "../context/useToast";
 import { formatUtcDateTime, simulatedLiquidityLabel } from "../utils/format";
@@ -40,6 +41,7 @@ type DraftValues = {
   limitPrice: string;
   side: TradeSide;
   orderType: OrderType;
+  simulateAtDisplayedPrice: boolean;
 };
 
 function formatExactDecimal(value: string): string {
@@ -99,6 +101,10 @@ function capturedFromPreview(preview: OrderPreviewResponse): PersistedAttempt["p
   if (preview.quote_observed_at !== null) {
     payload.expected_quote_observed_at = preview.quote_observed_at;
   }
+  if (preview.displayed_quote_confirmation) {
+    payload.simulate_at_displayed_price = true;
+    payload.displayed_quote_confirmation = preview.displayed_quote_confirmation;
+  }
   return payload;
 }
 
@@ -106,7 +112,9 @@ function draftsMatch(preview: OrderPreviewResponse, draft: DraftValues): boolean
   if (draft.symbol.trim().toUpperCase() !== preview.symbol) return false;
   if (draft.side !== preview.side || draft.orderType !== preview.order_type) return false;
   if (normalizeOrderDecimal(draft.quantity) !== preview.quantity) return false;
-  if (preview.order_type === "market") return true;
+  if (preview.order_type === "market") {
+    return Boolean(preview.displayed_quote_confirmation) === draft.simulateAtDisplayedPrice;
+  }
   return normalizeOrderDecimal(draft.limitPrice) === preview.limit_price;
 }
 
@@ -191,9 +199,29 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
   const [orderType, setOrderType] = useState<OrderType>(
     pendingPayload?.order_type ?? saved?.orderType ?? (owner ? "market" : "limit"),
   );
+  const [simulateAtDisplayedPrice, setSimulateAtDisplayedPrice] = useState(
+    pendingPayload?.simulate_at_displayed_price ?? false,
+  );
   const [symbol, setSymbol] = useState(
     pendingPayload?.symbol ?? saved?.symbol ?? entrySymbol,
   );
+  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(pendingPayload?.symbol ?? null);
+  const term = symbol.trim().toUpperCase();
+  const [lookupTerm, setLookupTerm] = useState(term);
+  useEffect(() => {
+    if (term === lookupTerm || term === selectedSymbol) return;
+    const timer = setTimeout(() => setLookupTerm(term), 220);
+    return () => clearTimeout(timer);
+  }, [lookupTerm, selectedSymbol, term]);
+  const lookupEnabled = !!term && term === lookupTerm && term !== selectedSymbol;
+  const lookup = useQuery({
+    queryKey: [...keys.universe(owner ?? "public", lookupTerm, 20), "exact-first"],
+    queryFn: () => fetchMarketUniverse(lookupTerm, 20, 0, true),
+    enabled: lookupEnabled,
+    retry: false,
+  });
+  const matches = lookupEnabled && !lookup.isPlaceholderData ? lookup.data?.items ?? [] : [];
+  const resolvedSymbol = term === selectedSymbol ? selectedSymbol : matches.find(item => item.symbol === term)?.symbol;
   const [quantity, setQuantity] = useState(pendingPayload?.quantity ?? saved?.quantity ?? (owner ? "1" : ""));
   const [limitPrice, setLimitPrice] = useState(
     pendingPayload?.limit_price ?? saved?.limitPrice ?? "",
@@ -245,13 +273,14 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     limitPrice: "",
     side: "buy",
     orderType: "limit",
+    simulateAtDisplayedPrice: false,
   });
 
   useEffect(() => {
     const draft = { symbol, quantity, side, orderType, limitPrice, entrySymbol };
     saveDraft(owner, draft);
   }, [owner, symbol, quantity, side, orderType, limitPrice, entrySymbol]);
-  const draft: DraftValues = { symbol, quantity, limitPrice, side, orderType };
+  const draft: DraftValues = { symbol, quantity, limitPrice, side, orderType, simulateAtDisplayedPrice };
   // Handlers read these refs to see the latest committed values. Sync them at commit,
   // before any handler can run, so a discarded render never leaks into a confirmation.
   useLayoutEffect(() => {
@@ -301,11 +330,16 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     setSuccessMessage(null);
     setFieldErrors({});
     setStepUpCode("");
-    if (patch.symbol !== undefined) setSymbol(patch.symbol);
+    if (patch.symbol !== undefined) {
+      setSymbol(patch.symbol);
+      setSelectedSymbol(null);
+    }
     if (patch.quantity !== undefined) setQuantity(patch.quantity);
     if (patch.limitPrice !== undefined) setLimitPrice(patch.limitPrice);
     if (patch.side !== undefined) setSide(patch.side);
     if (patch.orderType !== undefined) setOrderType(patch.orderType);
+    if (patch.orderType === "limit") setSimulateAtDisplayedPrice(false);
+    if (patch.simulateAtDisplayedPrice !== undefined) setSimulateAtDisplayedPrice(patch.simulateAtDisplayedPrice);
   }
 
   function updateStepUpCode(value: string) {
@@ -318,8 +352,8 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
   function validateDraft(values: DraftValues): OrderPreviewPayload | null {
     const errors: FieldErrors = {};
     const nextSymbol = values.symbol.trim().toUpperCase();
-    if (nextSymbol === "" || nextSymbol.length > 20) {
-      errors.symbol = "Enter a symbol of up to 20 characters.";
+    if (nextSymbol === "" || nextSymbol.length > 20 || /\s/.test(nextSymbol)) {
+      errors.symbol = "Enter a ticker or select a company from the results.";
     }
     const nextQuantity = normalizeOrderDecimal(values.quantity);
     if (nextQuantity === null) {
@@ -335,7 +369,7 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     setFieldErrors(errors);
     if (
       nextSymbol === "" ||
-      nextSymbol.length > 20 ||
+      nextSymbol.length > 20 || /\s/.test(nextSymbol) ||
       nextQuantity === null ||
       (values.orderType === "limit" && nextLimit === null)
     ) {
@@ -349,6 +383,8 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     };
     if (values.orderType === "limit" && nextLimit !== null) {
       payload.limit_price = nextLimit;
+    } else if (values.orderType === "market" && values.simulateAtDisplayedPrice) {
+      payload.simulate_at_displayed_price = true;
     }
     return payload;
   }
@@ -361,8 +397,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
 
     const requestRevision = ++previewRevisionRef.current;
     setImpact(null);
-    setImpactMessage("Calculating estimated impact…");
-    if (owner) void loadImpact(payload, requestRevision);
+    const useDisplayedPrice = payload.simulate_at_displayed_price;
+    setImpactMessage(useDisplayedPrice ? "" : "Calculating estimated impact…");
+    if (owner && !useDisplayedPrice) void loadImpact(payload, requestRevision);
     previewRef.current = null;
     setPreviewPending(true);
     setPreview(null);
@@ -376,6 +413,11 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
       if (!mountedRef.current || requestRevision !== previewRevisionRef.current) return;
       previewRef.current = result;
       setPreview(result);
+      const displayedFill = result.estimated_fills?.find((fill) => fill.counterparty === "displayed");
+      if (owner && displayedFill) {
+        setImpactMessage("Calculating estimated impact…");
+        void loadImpact({ ...payload, quantity: displayedFill.quantity }, requestRevision, displayedFill.execution_price);
+      }
       setPreviewConfirmable(
         result.status === "eligible" && typeof result.step_up_required === "boolean",
       );
@@ -392,9 +434,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     }
   }
 
-  async function loadImpact(payload: OrderPreviewPayload, revision: number) {
+  async function loadImpact(payload: OrderPreviewPayload, revision: number, displayedPrice?: string) {
     try {
-      const reference = payload.limit_price ?? (await fetchSymbolQuote(payload.symbol)).price;
+      const reference = displayedPrice ?? payload.limit_price ?? (await fetchSymbolQuote(payload.symbol)).price;
       const price = reference === null ? null : normalizeOrderDecimal(String(reference));
       if (price === null) throw new Error("Missing reference price");
       const { symbol, side, order_type, quantity } = payload;
@@ -488,6 +530,7 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
     setPreviewConfirmable(false);
     const message = orderStatusMessage(result);
     setSuccessMessage(message);
+    setSimulateAtDisplayedPrice(false);
     if (onSubmitted) {
       saveDraft(owner, null);
       onSubmitted(result.id);
@@ -522,12 +565,31 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
       </fieldset>
 
       <div className="execution-ticket-inputs">
-        <Field id="order-symbol" label="Symbol" error={fieldErrors.symbol}>
-          <input ref={symbolField} aria-label="Trade symbol" autoCapitalize="characters" autoComplete="off" autoCorrect="off"
-            className="execution-number" disabled={financialLocked} data-testid="order-symbol"
-            maxLength={20} onChange={(event) => invalidateFinancialDraft({ symbol: event.target.value.toUpperCase() })}
-            placeholder="AAPL" spellCheck={false} value={symbol} />
-        </Field>
+        <div>
+          <Field id="order-symbol" label="Symbol or company" error={fieldErrors.symbol}>
+            <input ref={symbolField} aria-label="Trade symbol" autoCapitalize="characters" autoComplete="off" autoCorrect="off"
+              className="execution-number" disabled={financialLocked} data-testid="order-symbol"
+              maxLength={50} onChange={(event) => invalidateFinancialDraft({ symbol: event.target.value })}
+              placeholder="AAPL or Apple" spellCheck={false} value={symbol} />
+          </Field>
+          {!financialLocked && term && !resolvedSymbol && (
+            lookupEnabled && lookup.isError ? <small role="status">Company search is unavailable.</small>
+            : !lookupEnabled || lookup.isPending ? <small role="status">Searching companies...</small>
+            : matches.length ? (
+              <ul className="execution-symbol-results" aria-label="Company matches">
+                {matches.map((item) => (
+                  <li key={item.symbol}>
+                    <Button variant="quiet" onClick={() => {
+                      invalidateFinancialDraft({ symbol: item.symbol });
+                      setSelectedSymbol(item.symbol);
+                      symbolField.current?.focus();
+                    }}>{item.symbol} {item.company_name}</Button>
+                  </li>
+                ))}
+              </ul>
+            ) : <small role="status">No companies matched.</small>
+          )}
+        </div>
         <Field id="order-quantity" label="Quantity" error={fieldErrors.quantity}>
           <input aria-label="Trade quantity" autoComplete="off" className="execution-number"
             disabled={financialLocked} data-testid="order-quantity" inputMode="decimal"
@@ -550,6 +612,19 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
           </Field>
         )}
       </div>
+      {resolvedSymbol && (
+        <section aria-label={`${resolvedSymbol} daily price history`} className="execution-chart execution-preview">
+          <h3>{resolvedSymbol} daily closing prices</h3>
+          <SymbolSparkline key={resolvedSymbol} symbol={resolvedSymbol} range="1m" ticket />
+        </section>
+      )}
+      {orderType === "market" && (
+        <label>
+          <input type="checkbox" checked={simulateAtDisplayedPrice} disabled={financialLocked}
+            onChange={(event) => invalidateFinancialDraft({ simulateAtDisplayedPrice: event.target.checked })} />
+          Simulate at displayed price
+        </label>
+      )}
       <p className="execution-muted">
         {orderType === "market" ? "Unfilled market shares are canceled." : "Unfilled limit shares stay open."}
       </p>
@@ -592,7 +667,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
             <PreviewFact label="Estimated fill quantity" value={displayDecimal(preview.estimated_fill_quantity)} />
             <PreviewFact label="Estimated fill notional" value={displayMoney(preview.estimated_fill_notional)} />
             <PreviewFact label="Unfilled quantity" value={displayDecimal(preview.unfilled_quantity)} />
-            <PreviewFact label="Quote observed" value={formatUtcDateTime(preview.quote_observed_at) ?? "Unavailable"} />
+            {!preview.displayed_quote_confirmation && (
+              <PreviewFact label="Quote observed" value={formatUtcDateTime(preview.quote_observed_at) ?? "Unavailable"} />
+            )}
           </dl>
           {!!preview.estimated_fills?.length && (
             <ul aria-label="Estimated executions">
@@ -601,7 +678,9 @@ export function OrderTicket({ owner, onSubmitted }: {owner?: number; onSubmitted
                   {formatExactDecimal(fill.quantity)} shares at {formatExactMoney(fill.execution_price)}{" "}
                   ({fill.counterparty === "simulated"
                     ? `${simulatedLiquidityLabel(fill.simulated_quote_date)} · ${fill.simulated_quote_source ?? "Provider unavailable"}`
-                    : "Opposing paper order"})
+                    : fill.counterparty === "displayed"
+                      ? `Displayed-price simulation, ${fill.simulated_quote_source}, quote observed ${fill.displayed_quote_at}`
+                      : "Opposing paper order"})
                 </li>
               ))}
             </ul>
