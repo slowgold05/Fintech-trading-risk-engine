@@ -10,7 +10,7 @@ Sentinel Markets is a U.S. equities research and paper-trading workspace. Explor
 
 The live Market homepage shows two-year Volatility Terrain for 11 sector ETFs alongside equity breadth, range position, and Market Pulse.
 
-![Sentinel Markets homepage showing Volatility Terrain across 499 trading sessions, equity breadth, range position, and a two-year Market Pulse chart](docs/screenshots/market-overview.png)
+![Sentinel Markets Volatility Terrain in the one-year, five-session mean view, showing 11 ETFs across 251 trading sessions](docs/screenshots/market-overview.png)
 
 | Market news | Learn |
 | --- | --- |
